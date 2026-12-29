@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inspectionExample } from "@/generated/inspection-example";
 import { analyze } from "@/lib/analysis";
 import { choices, endpoints, hasChanges, useSession } from "@/lib/session";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Brand } from "./brand";
 import { EndpointIcon } from "./flow";
 import { HeroArt } from "./home/hero-art";
@@ -312,6 +313,7 @@ export function Inspector({
   returning: boolean;
   back: () => void;
 }) {
+  const ready = useHydrated();
   const source = useSession((state) => state.draft.from);
   const sampleAmount = useSession((state) =>
     state.isExample && !hasChanges(state) ? state.draft.amount : null,
@@ -426,7 +428,7 @@ export function Inspector({
                       accept="image/png,image/jpeg"
                       aria-describedby="qr-format"
                       className="sr-only"
-                      disabled={busy}
+                      disabled={!ready || busy}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         event.target.value = "";
@@ -445,7 +447,7 @@ export function Inspector({
                 id="address"
                 ref={address}
                 className="control"
-                disabled={busy}
+                disabled={!ready || busy}
                 rows={2}
                 placeholder="Paste a public Zcash address"
                 autoComplete="off"
@@ -477,7 +479,12 @@ export function Inspector({
               <div className="hero-actions">
                 {showResults ? (
                   <>
-                    <Button size="lg" className="ts-button" onClick={() => jump("comparison")}>
+                    <Button
+                      size="lg"
+                      className="ts-button"
+                      disabled={!ready}
+                      onClick={() => jump("comparison")}
+                    >
                       {example ? "Try an example" : "View result"} <ArrowDown size={17} />
                     </Button>
                     <span className="text-sm text-muted-foreground">

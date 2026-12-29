@@ -167,6 +167,41 @@ test("wallet readiness distinguishes an unknown answer from missing support on m
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   expect(calls).toEqual([]);
 });
+test("private inputs only accept edits once their handlers are attached", async ({ page }) => {
+  for (const [path, controls] of [
+    ["/inspector/", ["#address", 'input[type="file"]']],
+    ["/wallet/", ['input[type="radio"]', 'input[type="file"]']],
+    ["/readiness/", [".resource-check select"]],
+    ["/developers/", [".lab-group select"]],
+  ] as const) {
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const chunks = "**/_next/static/chunks/*.js";
+    await page.route(chunks, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.goto(path, { waitUntil: "commit" });
+      for (const selector of controls) {
+        await expect(page.locator(selector).first()).toBeDisabled();
+        await expect(page.locator(`${selector}:enabled`)).toHaveCount(0);
+      }
+    } finally {
+      resume();
+    }
+    await page.waitForLoadState("load");
+    await page.unroute(chunks);
+    for (const selector of controls) await expect(page.locator(selector).first()).toBeEnabled();
+    if (path === "/inspector/") {
+      await page.locator("#address").fill("fictional");
+      await expect(page.getByRole("button", { name: "Inspect address" })).toBeEnabled();
+    }
+  }
+});
+
 test("Sapling cannot be funded by a transparent input alone", async ({ page }) => {
   await page.goto("/inspector/");
   await page.waitForLoadState("networkidle");

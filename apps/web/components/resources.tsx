@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, CodeXml, Play, RotateCcw, Wallet } fr
 import { useEffect, useRef, useState } from "react";
 import { walletExample } from "@/generated/wallet-example";
 import { analyze } from "@/lib/analysis";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Brand } from "./brand";
 import { ProposalLab } from "./proposal";
 import { ToolHeader } from "./tool-header";
@@ -85,6 +86,7 @@ function go(id: string) {
   el?.scrollIntoView({ block: "start" });
 }
 function Checklist() {
+  const ready = useHydrated();
   const [checks, set] = useState(blank);
   const [result, respond] = useState<{ input: WalletChecks; issues: Check[] | null }>();
   useEffect(
@@ -109,6 +111,7 @@ function Checklist() {
               <small id={`hint-${k}`}>{hints[k]}</small>
             </div>
             <NativeSelect
+              disabled={!ready}
               className="h-auto"
               id={`wallet-check-${k}`}
               aria-describedby={`hint-${k}`}

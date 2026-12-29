@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { analyze } from "@/lib/analysis";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Button } from "./ui/button";
 import { NativeSelect } from "./ui/input";
 
@@ -194,6 +195,7 @@ export function ProposalLab({
   developer?: boolean;
 }) {
   const formId = useId();
+  const ready = useHydrated();
   const [summary, edit] = useState(initial);
   const [pinned, pin] = useState(baseline);
   const current = useAssessment(summary);
@@ -221,6 +223,7 @@ export function ProposalLab({
                       {title}
                       <NativeSelect
                         id={id}
+                        disabled={!ready}
                         className="h-auto"
                         aria-label={title}
                         autoComplete="off"

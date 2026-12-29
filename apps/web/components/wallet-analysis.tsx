@@ -17,6 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { walletExample as example } from "@/generated/wallet-example";
 import { type AnalysisRequest, analyze } from "@/lib/analysis";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Brand } from "./brand";
 import { HeroArt } from "./home/hero-art";
 import { ToolHeader } from "./tool-header";
@@ -131,8 +132,9 @@ function Answer({
   value: boolean | null;
   choose: (answer: boolean | null) => void;
 }) {
+  const ready = useHydrated();
   return (
-    <fieldset className="wallet-answer" aria-label={title}>
+    <fieldset className="wallet-answer" aria-label={title} disabled={!ready}>
       <div className="answer-layout">
         <div>
           <strong>{title}</strong>
@@ -281,6 +283,7 @@ export function WalletAnalysis({
   readiness: () => void;
   openMigration: () => void;
 }) {
+  const ready = useHydrated();
   const [summary, setSummary] = useState(blank);
   const [origin, setOrigin] = useState<Origin>("manual");
   const [review, setReview] = useState<WalletAssessment>();
@@ -442,7 +445,7 @@ export function WalletAnalysis({
             <Button
               className="ts-button"
               size="lg"
-              disabled={busy}
+              disabled={!ready || busy}
               onClick={() => run({ type: "poolReview", summary }, origin)}
             >
               {busy ? "Reviewing…" : "Review answers"} <ArrowRight size={17} />
@@ -489,6 +492,7 @@ export function WalletAnalysis({
                     className="sr-only"
                     autoComplete="off"
                     accept=".qlens.json"
+                    disabled={!ready}
                     onChange={(ev) => {
                       const file = ev.currentTarget.files?.[0];
                       ev.currentTarget.value = "";
