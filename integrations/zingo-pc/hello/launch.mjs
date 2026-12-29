@@ -49,7 +49,8 @@ env.PATH = join(source.SystemRoot, "System32");
 const child = spawn(join(root, "electron.exe"), probe ? ["--preflight"] : [], {
   env,
   cwd: root,
-  windowsHide: true,
+  // SW_HIDE also suppresses the first BrowserWindow.show() on Windows.
+  windowsHide: probe,
   stdio: "ignore",
 });
 const code = await new Promise((resolve) => {
