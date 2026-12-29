@@ -1,5 +1,7 @@
 # Local Zingo regtest networks
 
+This page covers mining rewards and reviewing unsigned proposals. For the separate **opt-in signing and shielding tests** on fresh chains, follow [the signing guide](SIGNING.md). Its miner checks an exact pending transaction before including it.
+
 The fixtures run two pairs of Zebra and lightwalletd processes on x86-64 Linux. Each network activates all upgrades through its indicated version at height 1. Both use the public regtest receiver `REG_O_ADDR_FROM_ABANDONART` in [Zingolib’s pinned test vectors](https://github.com/zingolabs/zingolib/blob/c75d5c0c3073a929ac3b6a2cee57f2e6c78d1aff/crates/zingolib/src/testutils/test_vectors.rs#L26). Mining creates a single Ironwood action per block. The receiver is public test data. These scripts have no need for a wallet, a mnemonic or a private key.
 
 | Active through | Branch ID | Wallet gRPC endpoint | Zebra RPC / P2P | Metrics |

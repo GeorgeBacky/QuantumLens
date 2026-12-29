@@ -12,13 +12,13 @@ Extract the entire ZIP into a new directory. Keep all files together. Open **Zin
 
 The package uses a separate app ID, credential service and storage root at `%LOCALAPPDATA%\QuantumLens\ZingoPCReview`. The packaging script disables runtime registration of the `zcash:` URI handler, sets the native wallet base directory to the review profile and uses a distinct window title. These changes apply to the private Windows package only. The original source patch remains independent of the packaging wrapper.
 
-The live network tests used the PC wallet layer in Linux. The Windows replay consumes recorded reports. It does not start a node, sync funds or sign transactions. The full client retains wallet functions. It is not a sandbox for untrusted wallets.
+For confirmation against disposable local chains use the [separate native signing runner](../regtest/SIGNING.md). The Windows replay consumes recorded reports. It does not start a node, sync funds or sign transactions. The full client retains wallet functions. Use test wallets only.
 
 ## Rebuild in a disposable Windows workspace
 
 Use Node 22.18, Yarn Classic 1.22.22 and a fresh [prepared desktop checkout](../README.md). Install the QuantumLens workspace dependencies so the replay can use the existing esbuild package in `apps/web`. For a standalone source review kit, install `esbuild@0.28.2` at the kit root with `npm install --ignore-scripts --no-save --no-audit esbuild@0.28.2`.
 
-The [private manual workflow](../../../.github/workflows/zingo-pc-windows.yml) builds the x64 module using Rust 1.99 on Windows with MSVC. It uploads only `native.node` and the matching Visual C++ runtime DLLs for three days. Verify the run's source revision, artifact digest and file hashes before using those binaries. Alternately, use the workflow's build commands in a local MSVC environment. Never supply a signing certificate or a real swap key.
+The [private manual workflow](../../../.github/workflows/zingo-pc-windows.yml) builds the x64 module using Rust 1.99 on Windows with MSVC. The desktop artifact contains `native.node` and the matching Visual C++ runtime DLLs. A separate test artifact contains the regtest executable. Both expire after three days. Selecting `tests_only` skips the desktop module. Verify the run's source revision, artifact digest and file hashes before using those binaries. Alternately, use the workflow's build commands in a local MSVC environment. Never supply a signing certificate or a real swap key.
 
 In PowerShell, from the QuantumLens root, set `$desktop` to the prepared checkout and `$modules` to the verified folder containing the three native files. Use a new output directory.
 

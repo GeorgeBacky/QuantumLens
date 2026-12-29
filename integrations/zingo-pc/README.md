@@ -3,7 +3,7 @@
 This private integration targets [Zingo PC 3.1.2 build 212](https://github.com/zingolabs/zingo-pc/tree/fd14d635e531de5ea1aebf51dde06e0f7daa2a5a).
 It changes a separate checkout. It never patches an installed wallet. Zingo has not reviewed, adopted or distributed this build.
 
-Start with the [review draft](REVIEW.md), [Windows x64 instructions](windows/README.md) or [mined regtest scenarios](regtest/README.md). The desktop preview replays six sanitized reports. The Linux tests establish the live connection to local indexers.
+Start with the [review draft](REVIEW.md), [external audit scope](AUDIT.md) or [Windows x64 instructions](windows/README.md). The desktop preview replays six sanitized reports. The separate [signing procedure](regtest/SIGNING.md) connects a disposable native wallet to local regtest indexers.
 
 ## What users see
 
@@ -28,8 +28,8 @@ The model applies at NU8 on mainnet. Regtest is marked as a simulation. Testnet 
 - The wallet retains one comparison record in memory for up to five minutes. It contains the original payments and full selected plan. The renderer receives a random reference, fee and public assessment fields. Edits, cancellation, wallet replacement and expiry invalidate the review. The renderer stops offering confirmation after 290 seconds. Process memory is not guaranteed to be securely erased.
 - The main process binds the existing authorization to the originating renderer and review reference. The authorization expires after two minutes and can be consumed only once. The existing Zingo setting determines whether a device prompt appears. The acknowledgment for a limited estimate is a renderer control.
 - Under its exclusive wallet lock, Rust checks the exact request, fee and report, recreates the proposal, then compares the ordered steps, selected inputs, payment pools, change, memo data, anchors, target height, transaction version, confirmation policy and fee parameters. A new block alone can require another review. The existing signing path runs only after a match. An ambiguous send failure calls for checking transaction history before any manual retry.
-- Only ordinary sends use this path. Swaps, shielding and other legacy operations keep their existing APIs. This is not a security boundary against a compromised wallet process or renderer.
-- Quotes and previews preserve a pending shield. The Electron handler refuses a reviewed confirmation while a shield is pending. Legacy operations can span multiple calls and still require concurrency testing.
+- Only ordinary sends receive a privacy assessment. The renderer reserves the sync stop, spend and restart sequence as a unit. The native reviewed confirmation checks again that sync has stopped. A compromised wallet or renderer is outside this trust model.
+- Shield fee lookups call `preview_shield` without creating or clearing a stored proposal. Electron reserves a pending proposal for its originating window, rejects overlapping writes and invalidates grants on wallet changes. A bare confirmation needs a matching legacy proposal. Review and shield authorization cannot substitute for each other.
 
 ## Reproduce the offline trial
 
@@ -62,4 +62,4 @@ The [workflow](../../.github/workflows/zingo-pc.yml) checks the selected UI suit
 
 ## Release limits
 
-Use only public test vectors, isolated regtest rewards or synthetic data. The Linux and Windows trials use debug modules with runtime Sapling parameters, a placeholder swap configuration and English review text. Tests substitute the device prompt and stop before signing or broadcasting. Signed installation, OS authentication on each platform, live mainnet behavior and concurrent legacy spend flows still need independent validation. No real funds, signed installer or upstream release are part of the trial.
+Use only public test vectors, isolated regtest rewards or synthetic data. The desktop trials use debug modules with runtime Sapling parameters, a placeholder swap configuration and English review text. The IPC tests substitute the device prompt. Only the opt-in signing harness submits transactions, exclusively to the two isolated local fixtures. Signed installation, real device prompts, packaged end-to-end spending and interactions with migration and swap recovery remain separate checks. No real funds, signed installer or upstream release are part of the trial.

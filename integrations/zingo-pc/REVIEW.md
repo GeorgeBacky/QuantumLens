@@ -8,7 +8,9 @@ The [reproduction guide](README.md) targets [Zingo PC 3.1.2 build 212](https://g
 
 The [loopback tests](regtest/README.md) ran against two local Zebra chains at height 110 with separate lightwalletd indexes. The client verified each branch, scanned the blocks and disconnected. Each selected input came from a confirmed mining reward. For each of six proposals, the test validated the quote, re-created the plan, discarded it before signing and rejected reuse. The NU8 mixed batch left the shielded amount unknown. The NU6.3 cases displayed no NU8 estimate. No ordinary transactions entered either chain.
 
-See the [six public results](regtest/results.json) for the exact fields and fees. The [Windows guide](windows/README.md) separates the executable’s offline replay from the full PC client. The live regtest exercise used the Rust wallet layer under Linux. The Windows replay uses the real confirmation component with recorded results and fictional addresses.
+See the [six public results](regtest/results.json) for the exact fields and fees. The [Windows guide](windows/README.md) separates the executable’s offline replay from the full PC client. The replay uses the real confirmation component with recorded results and fictional addresses.
+
+The [separate signing exercise](regtest/SIGNING.md) uses fresh chains. It checks signed payments, block inclusion, a new recipient scan and shielding with overlapping fee requests. The [audit checklist](AUDIT.md) separates evidence from the wallet layer, the Electron handlers and the packaged application. Record the platform and exact revision for each result.
 
 ## What crosses each boundary
 
@@ -28,7 +30,7 @@ See the [six public results](regtest/results.json) for the exact fields and fees
 
 The NU8 model covers one step with up to 64 entries per list. Testnet, pre-activation targets and unsupported plans receive no estimate. The offline fixture stops before signing. Real device prompts, localization and installed builds need separate review.
 
-The lock covers a single confirmation. Legacy shield quotes still propose and clear in separate calls. Overlapping quotes, swap recovery, wallet changes and sync restarts need testing.
+Shield fees use read-only previews. A competing write cannot take the pending proposal through the guarded Electron handlers. Review wallet changes, late approvals, swap recovery, migration and sync restarts across the entire desktop session. The underlying wallet can also be called outside these handlers.
 
 - Should unsupported assessments allow acknowledgment? Should native code enforce that choice?
 - Would placing each result beside its recipient reduce ambiguity in named batches?

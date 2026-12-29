@@ -1,0 +1,25 @@
+name: Feature or improvement
+description: Propose a change to the SDK, app or documentation.
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: Use a fictional scenario. Keep wallet data, secrets and security findings out of public issues.
+  - type: textarea
+    id: need
+    attributes:
+      label: Who would this help and what are they trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How would we know the change works?
+      description: Give one example of an input and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: What data would this need?
+      description: Consider whether it can run locally and how to handle missing information.

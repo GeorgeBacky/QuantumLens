@@ -1,6 +1,8 @@
 # Security and privacy
 
-QuantumLens is an unaudited local preview for mainnet privacy education. It does not construct, authorize, sign or broadcast transactions. The SDK models an observer reading public blockchain data. A result cannot verify a wallet, identity, receiver key, account balance or protection from every type of analysis.
+The QuantumLens web app and SDK are unaudited local previews for Zcash privacy education. Neither constructs, authorizes, signs or broadcasts transactions. The SDK models an observer reading public blockchain data. A result cannot verify a wallet, identity, receiver key, account balance or protection from every type of analysis.
+
+The [Zingo PC integration](integrations/zingo-pc/AUDIT.md) changes a separate wallet checkout. The full wallet can spend funds and use network services. The [signing test](integrations/zingo-pc/regtest/SIGNING.md) explicitly exercises Zingo's signer on loopback regtest networks with public test vectors. Keep test builds separate from real wallet profiles. Do not enter real credentials or transfer real funds.
 
 ## Trust boundaries
 

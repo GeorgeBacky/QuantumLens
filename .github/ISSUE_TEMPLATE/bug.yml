@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For possible security issues or exposure of private data, stop here and follow [SECURITY.md](https://github.com/GeorgeBacky/QuantumLens/blob/main/SECURITY.md#reporting).
+        Never include wallet details, addresses, identifiers, QR codes, screenshots or raw logs.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - TypeScript SDK
+        - Rust engine
+        - Web app
+        - Wallet integration
+        - Documentation or tooling
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit and relevant platform
+      placeholder: SDK version, browser or runtime version, OS family
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this with invented data?
+      description: Prefer a short example from the repository. For a proposal, list pool categories only.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
