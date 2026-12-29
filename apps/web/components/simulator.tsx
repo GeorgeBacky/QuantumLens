@@ -92,7 +92,7 @@ export default function Simulator({
     edit(draftFrom(payment));
     setSession((n) => n + 1);
     setNotice("Changes undone");
-    report.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => report.current?.focus({ preventScroll: true }));
   }
   function clear() {
     reset();
@@ -228,9 +228,12 @@ export default function Simulator({
   }
   function result() {
     setNotice("Simulation complete");
-    if (window.innerWidth <= 820 || (report.current?.getBoundingClientRect().top ?? 0) < 0)
-      reveal(report.current);
-    else report.current?.focus({ preventScroll: true });
+    // Let React replace the draft description before the report receives focus.
+    requestAnimationFrame(() => {
+      if (window.innerWidth <= 820 || (report.current?.getBoundingClientRect().top ?? 0) < 0)
+        reveal(report.current);
+      else report.current?.focus({ preventScroll: true });
+    });
   }
   function renderTool() {
     if (page === "migration")
@@ -313,7 +316,7 @@ export default function Simulator({
   }
   return (
     <MotionConfig reducedMotion="user">
-      <a className="skip-link" href="#simulator">
+      <a className="skip-link" href="#simulator-title" tabIndex={0}>
         Skip to content
       </a>
       <SiteHeader

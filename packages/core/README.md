@@ -1,10 +1,10 @@
 # @quantumlens/core
 
-Local Zcash visibility checks for mainnet. The TypeScript package bundles a Rust engine as WebAssembly. Calls are synchronous. For a web app use a short-lived worker, as in QuantumLens. No RPC, telemetry, wallet access or keys are required.
+Local Zcash visibility checks for mainnet. The TypeScript package bundles a synchronous Rust engine as WebAssembly. The proposal preview also accepts an asynchronous adapter. For a web app use a short-lived worker, as in QuantumLens. No RPC, telemetry, wallet access or keys are required.
 
 ## Try the alpha
 
-Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.4.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
+Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.5.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
 
 ```ts
 import { assessProposal, type Proposal } from "@quantumlens/core";
@@ -32,6 +32,31 @@ Each summary describes one mainnet transaction. Supply 1–64 input classes, 1�
 | restricted | The described route conflicts with a modeled pool restriction. Stop showing the ordinary preview and recheck the plan. |
 
 A public sender means at least one source address is public. Read each recipient’s address and amount separately. Change entries describe address exposure. Public amounts are readable directly. Inferable amounts follow from net pool changes under the stated assumptions. Hidden refers only to the modeled on-chain field. Correlation, fees, timing and disclosures outside the chain still matter. No assessment proves consensus validity, wallet support or quantum security.
+
+### Keep the preview current
+
+Create one `createProposalPreview()` per open draft. Call `edit()` at the start of **every** edit or retry, even if the same pool names will appear again. Remove the displayed report immediately, before waiting for a replacement summary. The returned function belongs to that edit and can run once.
+
+```ts
+import { createProposalPreview } from "@quantumlens/core";
+
+const preview = createProposalPreview();
+const review = preview.edit();
+// The old report is gone. Build a fresh, pool-only summary for this edit.
+await review({ inputs: ["sapling"], recipients: ["ironwood"], change: [] });
+const current = preview.state;
+if (current.kind === "ready") {
+  // Handle modeled, partial and restricted separately using the table above.
+  const { status, recipients } = current.assessment;
+}
+preview.clear();
+```
+
+Read `preview.state` again after each transition. It is a snapshot. Only `ready` includes an assessment. `editing` waits for a new summary and `pending` waits for the engine. An `error` carries only `input` for a malformed summary or `engine` for a failure or invalid reply. Start a fresh edit to retry. Call `clear()` to return to `idle` when a draft closes, the account changes or the wallet abandons a rebuild.
+
+The default reviewer runs `assessProposal` locally. For a worker, pass a trusted adapter of type `(summary: Proposal) => Promise<Assessment>`. Match each response to its original request inside the adapter. A newer edit or clear discards late results and exceptions. The adapter owns worker termination. The preview keeps no proposal history and never signs a transaction.
+
+Run `node node_modules/@quantumlens/core/examples/preview.mjs` with Node 22 or later. This synthetic example delays one result, repeats an edit with the same pools, checks partial and restricted outcomes and clears the draft. It exits silently on success.
 
 ## Wallet pool review
 

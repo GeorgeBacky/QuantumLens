@@ -96,7 +96,6 @@
 .setup,
 .report {
   min-width: 0;
-  outline: none;
   scroll-margin-block: 14px;
 }
 .panel-top {

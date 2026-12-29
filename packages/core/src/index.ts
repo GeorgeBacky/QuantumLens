@@ -148,31 +148,31 @@ const pool = z.enum([
   "shielded",
   "unknown",
 ]);
-const list = z.array(pool).check(z.minLength(1), z.maxLength(64));
+const maxClasses = 64;
+const list = z.array(pool).check(z.minLength(1), z.maxLength(maxClasses));
 const proposal = z.strictObject({
   inputs: list,
   recipients: list,
-  change: z.array(pool).check(z.maxLength(64)),
+  change: z.array(pool).check(z.maxLength(maxClasses)),
 });
 const exposure = z.enum(["public", "hidden", "inferable", "unknown"]);
+const recipientExposure = z.strictObject({
+  address: exposure,
+  amount: exposure,
+  reason: z.enum([
+    "transparentOutput",
+    "poolTransfer",
+    "samePool",
+    "shielding",
+    "complex",
+    "incomplete",
+    "restricted",
+  ]),
+});
 const assessment = z.strictObject({
   status: z.enum(["modeled", "partial", "restricted"]),
   sender: exposure,
-  recipients: z.array(
-    z.strictObject({
-      address: exposure,
-      amount: exposure,
-      reason: z.enum([
-        "transparentOutput",
-        "poolTransfer",
-        "samePool",
-        "shielding",
-        "complex",
-        "incomplete",
-        "restricted",
-      ]),
-    }),
-  ),
+  recipients: z.array(recipientExposure),
   change: z.array(exposure),
   fee: z.literal("public"),
 });
@@ -188,6 +188,106 @@ export function assessProposal(input: Proposal): Assessment {
   const raw = assess_json(JSON.stringify(parsed.data));
   if (!raw) throw new Error("Assessment failed");
   return assessment.parse(JSON.parse(raw));
+}
+
+export type ProposalPreviewState =
+  | { kind: "idle" | "editing" | "pending" }
+  | { kind: "ready"; assessment: Assessment }
+  | { kind: "error"; reason: "input" | "engine" };
+
+export type ProposalPreview = {
+  /** A snapshot. Read it again after every edit or completion. */
+  readonly state: ProposalPreviewState;
+  /** Invalidate first, before building the new summary. The returned function is single use. */
+  edit(): (summary: Proposal) => Promise<void>;
+  clear(): void;
+};
+
+// An adapter should only receive plain pool lists. Check non-enumerable and symbol
+// keys, array properties, holes and accessors before schema validation and copying.
+function exactFields(value: object, shape: object) {
+  const keys = Object.keys(shape);
+  return (
+    Reflect.ownKeys(value).length === keys.length &&
+    keys.every((key) => Object.getOwnPropertyDescriptor(value, key)?.value !== undefined)
+  );
+}
+
+function denseList(values: unknown[]) {
+  if (!Array.isArray(values) || values.length > maxClasses) return false;
+  if (Reflect.ownKeys(values).length !== values.length + 1) return false;
+  for (let i = 0; i < values.length; i++) {
+    if (Object.getOwnPropertyDescriptor(values, i)?.value === undefined) return false;
+  }
+  return true;
+}
+
+function previewInput(input: Proposal): Proposal | null {
+  try {
+    if (
+      !exactFields(input, proposal.shape) ||
+      !denseList(input.inputs) ||
+      !denseList(input.recipients) ||
+      !denseList(input.change)
+    )
+      return null;
+    const parsed = proposal.safeParse(input);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One local draft. Supply a trusted worker adapter to run the same assessment asynchronously. */
+export function createProposalPreview(
+  assess: (summary: Proposal) => Assessment | Promise<Assessment> = assessProposal,
+): ProposalPreview {
+  let state: ProposalPreviewState = { kind: "idle" };
+  return {
+    get state() {
+      return structuredClone(state);
+    },
+    clear() {
+      state = { kind: "idle" };
+    },
+    edit() {
+      // State identity, independent of the pool names, binds each review to its edit.
+      const editing = { kind: "editing" } as const;
+      state = editing;
+      return async (input) => {
+        if (state !== editing) return;
+        const pending = { kind: "pending" } as const;
+        state = pending;
+        const summary = previewInput(input);
+        if (state !== pending) return;
+        if (!summary) {
+          state = { kind: "error", reason: "input" };
+          return;
+        }
+        const recipients = summary.recipients.length;
+        const change = summary.change.length;
+        try {
+          const reply = await assess(summary);
+          if (state !== pending) return;
+          if (
+            exactFields(reply, assessment.shape) &&
+            denseList(reply.recipients) &&
+            reply.recipients.length === recipients &&
+            denseList(reply.change) &&
+            reply.change.length === change &&
+            reply.recipients.every((item) => exactFields(item, recipientExposure.shape))
+          ) {
+            const report = assessment.parse(reply);
+            if (state === pending) state = { kind: "ready", assessment: report };
+            return;
+          }
+        } catch {
+          // Raw engine exceptions and validation details never enter the preview.
+        }
+        if (state === pending) state = { kind: "error", reason: "engine" };
+      };
+    },
+  };
 }
 
 const migration = z.strictObject({

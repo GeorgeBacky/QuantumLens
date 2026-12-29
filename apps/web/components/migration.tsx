@@ -70,7 +70,7 @@ type Preview =
 function go(id: string) {
   const target = document.getElementById(id);
   target?.focus({ preventScroll: true });
-  target?.scrollIntoView({ block: "start" });
+  target?.scrollIntoView({ block: target instanceof HTMLInputElement ? "center" : "start" });
 }
 
 function AmountInput({
@@ -85,6 +85,7 @@ function AmountInput({
   edit: (patch: Partial<MigrationInput>) => void;
 }) {
   const id = `migration-${field}`;
+  const hint = invalid ? "migration-error" : field === "amount" ? "migration-cost" : undefined;
   return (
     <div data-long={value.length > 8}>
       <label htmlFor={id}>{labels[field]}</label>
@@ -98,12 +99,10 @@ function AmountInput({
           placeholder="0.00"
           value={value}
           aria-invalid={invalid}
-          aria-describedby={
-            invalid ? "migration-error" : field === "amount" ? "migration-cost" : undefined
-          }
+          aria-describedby={hint ? `${id}-unit ${hint}` : `${id}-unit`}
           onChange={(event) => edit({ [field]: event.target.value })}
         />
-        <span>ZEC</span>
+        <span id={`${id}-unit`}>ZEC</span>
       </div>
     </div>
   );
@@ -200,7 +199,7 @@ function Visibility({ result }: { result?: Simulation }) {
             ))}
           </dl>
         )}
-        <p>
+        <p id="migration-impact">
           The blockchain shows the fee and the change in each pool’s total. For this single
           transfer, anyone could work out how much entered Ironwood.
         </p>
@@ -437,7 +436,12 @@ export function Migration({
             className="migration-summary"
             aria-busy={busy}
           >
-            <h2 id="migration-result-title" tabIndex={-1}>
+            <h2
+              id="migration-result-title"
+              className="focus:outline-2 focus:outline-offset-4 focus:outline-ring"
+              tabIndex={-1}
+              aria-describedby={result ? "migration-impact" : undefined}
+            >
               Before and after.
             </h2>
             {result ? (

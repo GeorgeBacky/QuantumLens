@@ -1,5 +1,9 @@
 # SDK changelog
 
+## 0.2.0-alpha.5
+
+- Adds `createProposalPreview` for pre-signing reviews. Each edit invalidates the previous result, including a retry with the same pools. The runnable preview example exercises delayed replies, cancellation and errors. Each assessment still models a single transaction.
+
 ## 0.2.0-alpha.4
 
 - Adds `simulateMigration`, `MigrationInput` and `MigrationResult` for fictional Sapling or older Orchard transfers to Ironwood. The simulator reports exact balances, an illustrative ZIP 317 fee and on-chain visibility from the existing Rust proposal engine. Includes a runnable example.

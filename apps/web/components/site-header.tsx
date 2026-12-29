@@ -82,19 +82,36 @@ export function SiteHeader({
   const [open, setOpen] = useState("");
   const navigation = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const restoreNavigationFocus = useRef(false);
   const ready = mobile !== undefined;
   const expanded = open === "mobile";
 
   useEffect(() => {
-    const query = matchMedia("(max-width: 1030px)");
+    const isNarrow = () => matchMedia("(max-width: 1030px)").matches;
+    let narrow = isNarrow();
+    setMobile(narrow);
     function resize() {
-      setMobile(query.matches);
+      // Firefox and WebKit update existing MediaQueryLists after resize. In Chromium,
+      // the hidden control can lose focus before the media-query change event.
+      const next = isNarrow();
+      if (narrow === next) return;
+      narrow = next;
+      restoreNavigationFocus.current = Boolean(
+        navigation.current?.contains(document.activeElement),
+      );
+      setMobile(narrow);
       setOpen("");
     }
-    resize();
-    query.addEventListener("change", resize);
-    return () => query.removeEventListener("change", resize);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
   }, []);
+
+  useEffect(() => {
+    if (!restoreNavigationFocus.current) return;
+    restoreNavigationFocus.current = false;
+    const trigger = mobile ? toggle.current : document.getElementById("nav-tools");
+    trigger?.focus();
+  }, [mobile]);
 
   // Radix handles the desktop disclosure. On small screens the whole list expands inline.
   useEffect(() => {
@@ -215,7 +232,9 @@ export function SiteHeader({
           onValueChange={setOpen}
           onClickCapture={(event) => {
             const target = event.target instanceof Element && event.target.closest("a, button");
-            if (expanded && target && target !== toggle.current) setOpen("");
+            if (!expanded || !target || target === toggle.current) return;
+            setOpen("");
+            if (target.matches('[aria-current="page"], [target="_blank"]')) toggle.current?.focus();
           }}
         >
           <Button

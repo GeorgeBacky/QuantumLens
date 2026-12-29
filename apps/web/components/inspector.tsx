@@ -315,7 +315,7 @@ export function Inspector({
   const [from, setFrom] = useState(source);
   const [input, setInput] = useState("");
   const [info, setInfo] = useState<AddressInspection | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string }>();
   const [busy, setBusy] = useState(false);
   const cancel = useRef<() => void>(undefined);
   const address = useRef<HTMLTextAreaElement>(null);
@@ -332,7 +332,7 @@ export function Inspector({
   }, [error, busy]);
 
   function checkAnother() {
-    setError("");
+    setError(undefined);
     setInput("");
     setInfo(null);
     setFrom(source);
@@ -343,14 +343,18 @@ export function Inspector({
   function inspect(file?: File) {
     if (busy || (!file && !input.trim())) return;
     if (input.length > 2048) {
-      setError("This entry is too long. Use one Zcash address of up to 2,048 characters.");
+      setError({
+        message: "This entry is too long. Use one Zcash address of up to 2,048 characters.",
+      });
       return;
     }
     if (/^zcash:/i.test(input.trim())) {
-      setError("This looks like a payment link. Paste only the recipient’s Zcash address.");
+      setError({
+        message: "This looks like a payment link. Paste only the recipient’s Zcash address.",
+      });
       return;
     }
-    setError("");
+    setError(undefined);
     setBusy(true);
     if (file) {
       setInfo(null);
@@ -364,13 +368,13 @@ export function Inspector({
           setInput("");
           setInfo(result.info);
         } else {
-          setError(
-            file
+          setError({
+            message: file
               ? "Use a PNG or JPEG up to 6 MB with one public Zcash address only. You can also paste the address."
               : result.type === "error"
                 ? "Local inspection couldn’t run. Check that your browser allows WebAssembly and workers."
                 : "Invalid or unsupported address. Copy the full Zcash address and try again.",
-          );
+          });
         }
       },
     );
@@ -451,7 +455,7 @@ export function Inspector({
                 onChange={(event) => {
                   setInput(event.target.value);
                   setInfo(null);
-                  setError("");
+                  setError(undefined);
                   setFrom(source);
                 }}
                 onKeyDown={(event) => {
@@ -463,7 +467,7 @@ export function Inspector({
               />
               {error && (
                 <div role="alert" id="address-error">
-                  {error}
+                  {error.message}
                 </div>
               )}
               <div id="address-help">Never enter a seed phrase, private key or viewing key.</div>
@@ -500,10 +504,11 @@ export function Inspector({
               id="comparison"
               className="home-width inspect-spread inspect-result"
               aria-labelledby="result-title"
+              aria-describedby="inspection-origin inspection-summary"
               tabIndex={-1}
             >
               <div className="inspect-intro">
-                <div className="inspect-meta">
+                <div className="inspect-meta" id="inspection-origin">
                   {example ? (
                     <span>
                       <FlaskConical size={17} /> Example
@@ -516,7 +521,7 @@ export function Inspector({
                   {networks[result.network]}
                 </div>
                 <h2 id="result-title">{formats[result.format]}</h2>
-                {!result.limitation && <p>{summary(result)}</p>}
+                {!result.limitation && <p id="inspection-summary">{summary(result)}</p>}
                 <Button variant="link" className="pc-link" onClick={checkAnother}>
                   <RotateCcw size={16} />
                   Check another
@@ -530,7 +535,7 @@ export function Inspector({
                       ? "Transparent funds required"
                       : "Simulation unavailable"}
                   </h3>
-                  <p>{summary(result)}</p>
+                  <p id="inspection-summary">{summary(result)}</p>
                   <p>
                     Detected types ·{" "}
                     {Array.from(new Set(result.receivers.map((r) => receivers[r]))).join(" · ")}

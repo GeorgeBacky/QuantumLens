@@ -6,10 +6,6 @@
   --section: clamp(68px, 7.3vw, 124px);
   color: var(--text);
 }
-.tool-page:focus,
-.tool-page [tabindex="-1"]:focus {
-  outline: none;
-}
 .tool-page * {
   scroll-margin-top: 12px;
 }

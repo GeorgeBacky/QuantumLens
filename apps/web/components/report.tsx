@@ -91,7 +91,7 @@ function Findings({ report }: { report: PrivacyReport }) {
         <div className="finding-symbol">
           <Icon size={27} strokeWidth={1.7} />
         </div>
-        <div>
+        <div id="report-outcome">
           <h3>{verdict(report)}</h3>
           <p>{explanation(report)}</p>
         </div>
@@ -137,7 +137,13 @@ export function Report({
   const changed = useSession(hasChanges);
   const feedback = changed ? "" : notice;
   return (
-    <section tabIndex={-1} ref={ref} className="panel report" aria-labelledby="report-title">
+    <section
+      tabIndex={-1}
+      ref={ref}
+      className="panel report"
+      aria-labelledby="report-title"
+      aria-describedby={changed ? "report-draft report-draft-help" : "report-outcome"}
+    >
       <div className="panel-top">
         <h2 id="report-title">
           <ChartNoAxesCombined />
@@ -163,8 +169,10 @@ export function Report({
         <div className="pending">
           <div className="pending-copy">
             <PencilLine size={28} />
-            <h3>Your payment has changed</h3>
-            <p>Choose “Simulate transaction” to see what the new payment would reveal.</p>
+            <h3 id="report-draft">Your payment has changed</h3>
+            <p id="report-draft-help">
+              Choose “Simulate transaction” to see what the new payment would reveal.
+            </p>
             <Button variant="link" onClick={onUndo}>
               <Undo2 size={16} /> Undo changes
             </Button>

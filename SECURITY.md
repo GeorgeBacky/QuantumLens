@@ -21,4 +21,20 @@ Never share a private key, seed phrase, viewing key, address, transaction identi
 
 ## Release verification
 
+The local alpha has no published signing identity. Matching checksums detect differences against a trusted reference. A downloaded checksum alone cannot authenticate its own publisher.
+
+For a future approved release, copy the two named artifacts and `quantumlens-release.json` into a fresh staging directory outside the site. Independently rebuild and compare both outputs. A designated signer can sign the exact inventory bytes outside the application, using an Ed25519 release key and a raw detached signature. The following example uses [OpenSSL 3](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) in that staging directory.
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$OFFLINE_SIGNING_KEY_PATH" -in quantumlens-release.json -out quantumlens-release.json.sig
+```
+
+Keep the private key off the web server and outside the repository. Publish the detached signature with the three files. Distribute the trusted public key separately. Verify from a trusted checkout of the matching SDK version with the following command.
+
+```sh
+pnpm release:verify /trusted/quantumlens-public.pem /path/to/release
+```
+
+The [Node.js verifier](https://nodejs.org/api/crypto.html#cryptoverifyalgorithm-data-key-signature-callback) expects a separately trusted SPKI public key in PEM format. It reconstructs the inventory from the expected filenames and version, compares its bytes and checks the signature. A signature attests only to the two listed artifacts. Review any extra files separately. The source checkout, website and live network data have separate trust boundaries.
+
 Run the complete test suite and the cross-browser checks in the README. Check that the release host preserves CSP hashes and serves directory indexes, does not inject scripts, sets anti-framing headers and does not rewrite the offline download. Compare the downloaded copy against an independently trusted build. Recheck upgrade rules and dependency licenses before publishing. Document any residual findings and repeat checks after fixes.

@@ -102,6 +102,8 @@ The readiness page includes manual questions, a dated public wallet compatibilit
 
 ## SDK
 
+The [developer playground](http://127.0.0.1:3000/developers/#delayed-reply) includes a delayed-reply example. Run `pnpm demo:preview` for the headless version. In an integrating wallet, keep one `createProposalPreview()` per open draft. Call `edit()` before rebuilding, hide the old result immediately and use the fresh callback once. Read the current state again when work completes. On cancellation, account change or close call `clear()` and stop any outstanding workers. Only pool categories belong in this API. Each check describes one transaction and cannot authorize signing.
+
 ```ts
 import { inspectAddress, inspectPaymentOptions, simulateTransaction } from "@quantumlens/core";
 
@@ -142,3 +144,13 @@ pnpm test:cross
 ```
 
 The verification command runs Biome, strict type checking, native Rust tests, Vitest against the built SDK, a production build and Chromium tests. Browser checks use published address vectors and example amounts. They exercise offline operation, public visibility warnings, state reset, keyboard controls, responsive layouts, WebGL and the SVG fallback.
+
+## Static preview and release checks
+
+`pnpm verify` also starts an isolated loopback preview of the production export, checks it, then closes it. To repeat that step after a build, run `pnpm check:preview`. For a running `pnpm start` instance, run `pnpm check:host` on port 3000 or pass an explicit loopback origin. To check a deployed copy you control, pass its HTTPS origin to `pnpm check:host`. Use the exact local export used for deployment. No credentials, query, URL path or redirects are accepted.
+
+Serve `apps/web/out` as static files with directory indexes. The included [Pages header rules](https://developers.cloudflare.com/pages/configuration/headers/) supplement the per-document CSP in the HTML. On other platforms configure equivalent response headers. Disable injected analytics, HTML rewriting, visitor cookies and access logs where possible. Document any residual host logging before inviting testers. A static operator can refresh the public dashboard by publishing the validated summary from `pnpm network:watch`. Private tool actions never initiate that collection.
+
+The host check compares ten pages, the offline file, its checksum and all exported Next.js JavaScript chunks against the local bytes. It checks privacy headers and inline script hashes. The changing network summary, all other assets, log retention and host trust require separate review. A passing local run does not establish a deployed host's behavior.
+
+Run `pnpm release:prepare` to build the unsigned offline HTML and SDK archive in `dist/release` with a deterministic inventory named `quantumlens-release.json`. Treat that directory as disposable. Use only the two artifacts named in the current inventory. `pnpm release:check` compares the files with its SHA-256 digests. See [release verification](SECURITY.md#release-verification) for publisher authentication.

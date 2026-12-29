@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -50,6 +53,26 @@ async function adapter() {
   assert.ok(existsSync(path), "The server needs a public summary collector");
   return import(pathToFileURL(path).href);
 }
+test("the static preview reads new validated snapshots published after startup", async (t) => {
+  const { createPreviewServer } = await import("../apps/web/scripts/serve.mjs");
+  const { normalize } = await adapter();
+  const directory = await mkdtemp(resolve(tmpdir(), "ql-snapshot-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(resolve(directory, "network"));
+  await writeFile(resolve(directory, "index.html"), "example");
+  const server = await createPreviewServer({ directory });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const endpoint = `http://127.0.0.1:${server.address().port}/network/summary.json`;
+  const path = resolve(directory, "network/summary.json");
+  assert.equal((await fetch(endpoint)).status, 503);
+  const data = normalize(summary(), now);
+  await writeFile(path, JSON.stringify(data));
+  assert.deepEqual(await (await fetch(endpoint)).json(), data);
+  await writeFile(path, "{}");
+  assert.equal((await fetch(endpoint)).status, 503);
+});
 test("a single fixed source yields a minimal public summary without wallet or transaction fields", async () => {
   const { fetchNetwork } = await adapter();
   const sent = [];

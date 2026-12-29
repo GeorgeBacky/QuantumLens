@@ -15,6 +15,7 @@ import { maxBytes } from "@/generated/wallet-example";
 import { source } from "@/generated/worker";
 
 export type AnalysisRequest =
+  | { type: "previewRace" }
   | { type: "qr"; file: File }
   | { type: "proposal"; summary: Proposal }
   | { type: "migration"; scenario: MigrationInput }
@@ -56,6 +57,7 @@ async function prepareImage(file: File) {
 }
 
 export type AnalysisResult =
+  | { type: "previewRace"; previous: "hidden"; current: "public" }
   | { type: "assessment"; assessment: Assessment }
   | { type: "migration"; result: MigrationResult }
   | { type: "checks"; issues: Check[] }

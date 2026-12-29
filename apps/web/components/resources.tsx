@@ -1,8 +1,8 @@
 "use client";
 
 import type { Check, WalletChecks } from "@quantumlens/core";
-import { ArrowDown, ArrowUp, ArrowUpRight, CodeXml, RotateCcw, Wallet } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpRight, CodeXml, Play, RotateCcw, Wallet } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { walletExample } from "@/generated/wallet-example";
 import { analyze } from "@/lib/analysis";
 import { Brand } from "./brand";
@@ -51,6 +51,10 @@ const sdk = [
     "Evaluate inputs, recipients and change for one proposed mainnet transaction. Handle partial and restricted results explicitly.",
   ],
   ["checkReadiness", "List checks for sync, upgrade and payment support using the user’s answers."],
+  [
+    "createProposalPreview",
+    "Discard the previous review as soon as the wallet starts an edit. Ignore delayed replies, including retries with the same pools.",
+  ],
   [
     "assessWallet",
     "Review mainnet pool flags and sync status. Only confirmed sources can produce payment examples.",
@@ -120,6 +124,76 @@ function Checklist() {
         </p>
       </div>
     </div>
+  );
+}
+
+function DelayedReply() {
+  const [phase, setPhase] = useState<
+    "idle" | "running" | "error" | { previous: string; current: string }
+  >("idle");
+  const cancel = useRef<() => void>(undefined);
+  useEffect(() => () => cancel.current?.(), []);
+  function run() {
+    cancel.current?.();
+    setPhase("running");
+    cancel.current = analyze({ type: "previewRace" }, (reply) => {
+      setPhase(reply.type === "previewRace" ? reply : "error");
+    });
+  }
+  return (
+    <section id="delayed-reply" className="resource-spread" aria-label="Delayed wallet reply">
+      <div>
+        <h2>Which reply wins?</h2>
+        <p>
+          The wallet switches from an Ironwood recipient to a transparent one before the first check
+          finishes. The result for the old draft arrives last.
+        </p>
+        <p>Run both checks locally with fictional inputs. No wallet connects.</p>
+        <Button
+          className="mt-6"
+          onClick={phase === "running" ? undefined : run}
+          aria-disabled={phase === "running"}
+        >
+          <Play size={16} aria-hidden="true" />
+          {phase === "idle" ? "Run example" : phase === "running" ? "Checking…" : "Run again"}
+        </Button>
+      </div>
+      <div>
+        <h3>Amount visibility</h3>
+        <div role="status" aria-atomic="true">
+          {typeof phase === "object" ? (
+            <>
+              <ol className="mt-5 divide-y divide-border border-y border-border text-base">
+                <li className="flex items-center justify-between gap-4 py-4">
+                  <span>First draft · ignored</span>
+                  <span className="text-muted-foreground">
+                    {phase.previous === "hidden" ? "Hidden" : "Unknown"}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between gap-4 py-4">
+                  <span>Current recipient</span>
+                  <strong className="text-link">
+                    {phase.current === "public" ? "Public" : "Unknown"}
+                  </strong>
+                </li>
+              </ol>
+              <p>
+                <strong className="text-foreground">Latest review kept.</strong> Anyone can read the
+                amount sent to the transparent address.
+              </p>
+            </>
+          ) : (
+            <p>
+              {phase === "idle"
+                ? "Run the example to see which result the wallet can show."
+                : phase === "running"
+                  ? "Waiting for both reviews…"
+                  : "Example unavailable. Check that your browser can run local workers."}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -258,7 +332,9 @@ export function Resources({
                 <CodeXml size={21} />
                 Run from the repository
               </h3>
-              <pre>pnpm build{"\n"}pnpm demo:wallet</pre>
+              <pre>
+                pnpm build{"\n"}pnpm demo:wallet{"\n"}pnpm demo:preview
+              </pre>
               <p>
                 Pass only input types, selected destination pools and change types. Use “unknown”
                 for missing information. An empty change list means there is no change.
@@ -271,6 +347,15 @@ export function Resources({
                 On a restricted route, ask the wallet to review the proposal. On partial results,
                 keep the uncertainty visible.
               </p>
+              <pre>{`const preview = createProposalPreview()
+// Call edit before rebuilding each proposal.
+const review = preview.edit()
+await review({
+  inputs: ["ironwood"],
+  recipients: ["transparent"],
+  change: []
+})
+const current = preview.state`}</pre>
             </div>
           </section>
         ) : (
@@ -287,6 +372,7 @@ export function Resources({
             <ProposalLab />
           </section>
         )}
+        {developer && <DelayedReply />}
         {developer && (
           <section className="resource-spread">
             <div>

@@ -56,13 +56,16 @@ jobs:
       - run: pnpm demo:wallet
       - run: pnpm demo:pools
       - run: pnpm demo:migration
-      - run: pnpm --filter @quantumlens/core pack --pack-destination "$RUNNER_TEMP"
+      - run: pnpm demo:preview
+      - run: pnpm release:prepare
+      - run: pnpm release:check
       - name: Verify the archive outside the workspace
         run: |
           cd "$RUNNER_TEMP"
           mkdir consumer && cd consumer
           npm init -y
-          npm install --ignore-scripts --no-audit ../quantumlens-core-*.tgz
+          npm install --ignore-scripts --no-audit "$GITHUB_WORKSPACE"/dist/release/quantumlens-core-*.tgz
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
           node node_modules/@quantumlens/core/examples/migration.mjs
+          node node_modules/@quantumlens/core/examples/preview.mjs

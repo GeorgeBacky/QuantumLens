@@ -29,6 +29,8 @@ secrets/
 *.p12
 *.pfx
 *.jks
+*.pk8
+quantumlens-release.json.sig
 *.keystore
 id_rsa
 id_ed25519

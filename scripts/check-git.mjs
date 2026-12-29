@@ -33,6 +33,9 @@ const local = [
   "reports/review.log",
   "quantumlens-core-0.2.0.tgz",
   "target/release/example",
+  "dist/release/quantumlens-release.json",
+  "dist/release/quantumlens-release.json.sig",
+  "dist/release/QuantumLens.html",
 ];
 const source = [
   "Cargo.lock",
@@ -40,6 +43,8 @@ const source = [
   ".github/workflows/verify.yml",
   "packages/core/examples/example.qlens.json",
   "apps/web/public/zcash.webp",
+  "apps/web/public/_headers",
+  "packages/core/examples/preview.mjs",
   "apps/web/app/fonts/instrument-sans.woff2",
 ];
 const ignored = new Set(

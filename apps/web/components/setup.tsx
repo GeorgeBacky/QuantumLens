@@ -188,7 +188,7 @@ export function Setup({
               autoComplete="off"
               spellCheck={false}
               aria-invalid={error === "amount"}
-              aria-describedby={error === "amount" ? "amount-error" : undefined}
+              aria-describedby={error === "amount" ? "amount-unit amount-error" : "amount-unit"}
               value={draft.amount}
               onChange={(event) => {
                 edit({ amount: event.target.value });
@@ -198,7 +198,7 @@ export function Setup({
                 if (event.key === "Enter") submit();
               }}
             />
-            <span className="flex items-center gap-2">
+            <span id="amount-unit" className="flex items-center gap-2">
               <Coin size={19} />
               ZEC
             </span>
