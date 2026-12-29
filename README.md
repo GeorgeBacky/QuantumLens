@@ -102,6 +102,8 @@ The readiness page includes manual questions, a dated public wallet compatibilit
 
 ## SDK
 
+The [Zingo CLI integration](integrations/zingo/README.md) runs the native Rust SDK on the proposal a local wallet selects for `send`. The trial uses an opt-in build of pinned upstream code and synthetic offline funds. The patch is local to this project. The website continues to use the same Rust engine through WebAssembly with no connection to a wallet.
+
 The [wallet ordering demo](http://127.0.0.1:3000/developers/#wallet-order) uses `createWalletPreview()` to match each recipient to its row even if the wallet lists payments in a different order. Run `pnpm demo:wallet-preview` after building, or see the [wallet integration guide](packages/core/README.md#match-payments-to-wallet-rows). Only synthetic examples are included. Keep payment indices local to a draft. The reviewer receives pool categories in display order and an abort signal. A new edit or account reset cancels pending work. The adapter must stop its worker on abort.
 
 The [developer playground](http://127.0.0.1:3000/developers/#delayed-reply) includes a delayed-reply example. Run `pnpm demo:preview` for the headless version. In an integrating wallet, keep one `createProposalPreview()` per open draft. Call `edit()` before rebuilding, hide the old result immediately and use the fresh callback once. Read the current state again when work completes. On cancellation, account change or close call `clear()` and stop any outstanding workers. Only pool categories belong in this API. Each check describes one transaction and cannot authorize signing.

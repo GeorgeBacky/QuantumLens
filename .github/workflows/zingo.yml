@@ -1,0 +1,56 @@
+name: Zingo wallet trial
+on:
+  push:
+    paths:
+      - "integrations/zingo/**"
+      - "crates/quantum-core/**"
+      - ".github/workflows/zingo.yml"
+  pull_request:
+    paths:
+      - "integrations/zingo/**"
+      - "crates/quantum-core/**"
+      - ".github/workflows/zingo.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proposal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare the pinned wallet outside the repository
+        run: |
+          node --test integrations/zingo/prepare.test.mjs
+          node integrations/zingo/prepare.mjs "$RUNNER_TEMP/zingo"
+          for file in lib.rs address.rs proposal.rs; do
+            cmp "crates/quantum-core/src/$file" "$RUNNER_TEMP/zingo/bin/cli/quantum-core/src/$file"
+          done
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+          rustfmt --edition 2024 --check --config skip_children=true integrations/zingo/*.rs
+          cd "$RUNNER_TEMP/zingo"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Verify the original send response without the feature
+        run: |
+          cd "$RUNNER_TEMP/zingo"
+          cargo tree --frozen -p zingolib-cli --edges normal --prefix none > "$RUNNER_TEMP/deps.txt"
+          if grep -q '^quantum-core ' "$RUNNER_TEMP/deps.txt"; then exit 1; fi
+          cargo test --frozen -p zingolib-cli --lib --features zingolib/runtime-sapling-params send_proposes_offline
+      - name: Review synthetic proposals and compile the CLI
+        run: |
+          cd "$RUNNER_TEMP/zingo"
+          flags=(--frozen -p zingolib-cli --features quantumlens,zingolib/runtime-sapling-params)
+          cargo test "${flags[@]}" --lib -- quantumlens:: send_proposes_offline --test-threads=1
+          cargo build "${flags[@]}" --bin zingolib-cli

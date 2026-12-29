@@ -1,0 +1,91 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index bf05775..a72c9f3 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7549,2 +7549,12 @@ dependencies = [
+
++[[package]]
++name = "quantum-core"
++version = "0.2.0-alpha.1"
++dependencies = [
++ "serde",
++ "serde_json",
++ "zcash_address",
++ "zcash_protocol",
++]
++
+ [[package]]
+@@ -11411,2 +11421,3 @@ dependencies = [
+  "nonempty",
++ "quantum-core",
+  "rustyline",
+@@ -11421,3 +11432,5 @@ dependencies = [
+  "zcash_keys",
++ "zcash_primitives",
+  "zcash_protocol",
++ "zcash_transparent",
+  "zingolib",
+diff --git a/bin/cli/Cargo.toml b/bin/cli/Cargo.toml
+index dac87ef..756336b 100644
+--- a/bin/cli/Cargo.toml
++++ b/bin/cli/Cargo.toml
+@@ -11,2 +11,5 @@ license = "MIT"
+ [features]
++# Adds a local disclosure preview to the send proposal only.
++quantumlens = ["dep:quantum-core"]
++
+ # Every build compiles the mixnet transport. Compiling it starts nothing: an
+@@ -23,2 +26,4 @@ experimental = ["zingolib/experimental"]
+ [dependencies]
++quantum-core = { path = "quantum-core", optional = true }
++
+ # This consumer funnels through zingolib's re-exports (`zingolib::netutils`,
+@@ -52,2 +57,5 @@ zl-netutils = { workspace = true }
+ [dev-dependencies]
++zcash_primitives.workspace = true
++zcash_transparent.workspace = true
++
+ tempfile = { workspace = true }
+diff --git a/bin/cli/src/commands.rs b/bin/cli/src/commands.rs
+index 0a7b747..c11902a 100644
+--- a/bin/cli/src/commands.rs
++++ b/bin/cli/src/commands.rs
+@@ -3,2 +3,4 @@
+ mod error;
++#[cfg(feature = "quantumlens")]
++mod quantumlens;
+ #[cfg(test)]
+@@ -633,3 +635,12 @@ async fn send(
+         Ok(proposal) => match zingolib::data::proposal::total_fee(&proposal) {
+-            Ok(fee) => Ok(object! { "fee" => fee.into_u64() }.pretty(JSON_INDENT)),
++            Ok(fee) => {
++                let response = object! { "fee" => fee.into_u64() };
++                #[cfg(feature = "quantumlens")]
++                let response = {
++                    let mut response = response;
++                    response["privacy"] = quantumlens::review(lightclient.chain_type(), &proposal);
++                    response
++                };
++                Ok(response.pretty(JSON_INDENT))
++            }
+             Err(e) => Err(not_yet_typed(e)),
+diff --git a/bin/cli/src/commands/tests.rs b/bin/cli/src/commands/tests.rs
+index 41acf8a..da92643 100644
+--- a/bin/cli/src/commands/tests.rs
++++ b/bin/cli/src/commands/tests.rs
+@@ -865,2 +865,7 @@ mod offline_contract {
+
++    #[cfg(feature = "quantumlens")]
++    mod quantumlens {
++        include!("quantumlens/cli_tests.rs");
++    }
++
+     mod works_offline {
+@@ -1072,2 +1077,7 @@ mod offline_contract {
+             let output = assert_works_offline(&mut client, "send", &[&address, "50000"]);
++            #[cfg(not(feature = "quantumlens"))]
++            {
++                let response = json::parse(&output).expect("JSON fee");
++                assert!(response.len() == 1 && response["fee"].is_number());
++            }
+             assert!(output.contains("fee"), "{output}");
