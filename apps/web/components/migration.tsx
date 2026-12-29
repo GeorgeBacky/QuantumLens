@@ -11,7 +11,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { analyze } from "@/lib/analysis";
 import { Brand } from "./brand";
 import { MigrationArt } from "./migration-art";
@@ -278,7 +278,8 @@ export function Migration({
     };
   }, [run]);
 
-  useEffect(() => {
+  // Finish focus transfer before the next edit, including on slow worker replies.
+  useLayoutEffect(() => {
     if (preview.kind === "ready" && preview.manual) go("migration-result-title");
     if (preview.kind === "error" && preview.manual) {
       const { field } = errors[preview.reason];

@@ -120,8 +120,10 @@ for (const offline of [false, true]) {
     await expect(result(page)).toHaveCount(0);
     await submit.click();
     await expect(page.getByTestId("migration-credit")).toHaveText("0.99991999");
+    await expect(page.getByRole("heading", { name: /Before and after/i })).toBeFocused();
     for (const invalid of ["0.00008", "0.000080001", "12345678.90123457"]) {
       await amount(page).fill(invalid);
+      await expect(amount(page)).toHaveValue(invalid);
       await expect(result(page)).toHaveCount(0);
       await expect(alert(page)).toHaveCount(0);
       await submit.click();
