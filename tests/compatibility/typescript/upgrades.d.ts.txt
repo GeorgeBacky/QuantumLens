@@ -1,0 +1,30 @@
+export declare const reviewedOn = "2026-12-28";
+export declare const mainnetUpgrades: readonly [
+    Readonly<{
+        readonly name: "NU8";
+        readonly height: 3685000;
+        readonly branch: "42E13092";
+        readonly date: "2026-12-17";
+        readonly zip: 280;
+    }>,
+    Readonly<{
+        readonly name: "NU7";
+        readonly height: 3543405;
+        readonly branch: "77190AD9";
+        readonly date: "2026-11-06";
+        readonly zip: 259;
+    }>,
+    Readonly<{
+        readonly name: "NU6.3";
+        readonly height: 3428143;
+        readonly branch: "37A5165B";
+        readonly date: "2026-07-28";
+        readonly zip: 258;
+    }>
+];
+export type MainnetUpgrade = (typeof mainnetUpgrades)[number];
+export type MainnetComparison = {
+    reference: MainnetUpgrade | null;
+    comparison: "match" | "mismatch" | "unavailable" | "unlisted";
+};
+export declare function assessMainnet(height: number, branch?: string): MainnetComparison;

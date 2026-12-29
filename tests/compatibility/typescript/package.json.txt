@@ -1,0 +1,121 @@
+{
+  "name": "@quantumlens/core",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./upgrades": {
+      "types": "./dist/upgrades.d.ts",
+      "import": "./dist/upgrades.js"
+    }
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "runtime": {
+    "@quantumlens/core": {
+      "assessProposal": {
+        "kind": "function",
+        "arity": 1
+      },
+      "assessWallet": {
+        "kind": "function",
+        "arity": 1
+      },
+      "checkReadiness": {
+        "kind": "function",
+        "arity": 1
+      },
+      "createProposalPreview": {
+        "kind": "function",
+        "arity": 0
+      },
+      "createWalletPreview": {
+        "kind": "function",
+        "arity": 0
+      },
+      "encodeWalletSummary": {
+        "kind": "function",
+        "arity": 1
+      },
+      "explainAssessment": {
+        "kind": "function",
+        "arity": 1
+      },
+      "inspectAddress": {
+        "kind": "function",
+        "arity": 1
+      },
+      "inspectPaymentOptions": {
+        "kind": "function",
+        "arity": 1
+      },
+      "parseWalletSummary": {
+        "kind": "function",
+        "arity": 1
+      },
+      "recommendPayment": {
+        "kind": "function",
+        "arity": 1
+      },
+      "recommendWalletPayment": {
+        "kind": "function",
+        "arity": 1
+      },
+      "reviewPayment": {
+        "kind": "function",
+        "arity": 1
+      },
+      "simulateMigration": {
+        "kind": "function",
+        "arity": 1
+      },
+      "simulateTransaction": {
+        "kind": "function",
+        "arity": 1
+      },
+      "walletSummaryMaxBytes": {
+        "kind": "number",
+        "value": 4096
+      }
+    },
+    "@quantumlens/core/upgrades": {
+      "assessMainnet": {
+        "kind": "function",
+        "arity": 2
+      },
+      "mainnetUpgrades": {
+        "kind": "object",
+        "value": [
+          {
+            "name": "NU8",
+            "height": 3685000,
+            "branch": "42E13092",
+            "date": "2026-12-17",
+            "zip": 280
+          },
+          {
+            "name": "NU7",
+            "height": 3543405,
+            "branch": "77190AD9",
+            "date": "2026-11-06",
+            "zip": 259
+          },
+          {
+            "name": "NU6.3",
+            "height": 3428143,
+            "branch": "37A5165B",
+            "date": "2026-07-28",
+            "zip": 258
+          }
+        ]
+      },
+      "reviewedOn": {
+        "kind": "string",
+        "value": "2026-12-28"
+      }
+    }
+  }
+}

@@ -63,6 +63,7 @@ jobs:
       - run: pnpm demo:pools
       - run: pnpm demo:migration
       - run: pnpm demo:preview
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Verify the SDK archive outside the workspace
         run: |
           consumer=$(mktemp -d "$RUNNER_TEMP/quantumlens-consumer.XXXXXXXX")
@@ -85,7 +86,9 @@ jobs:
           flags=(--strict --noEmit --noUncheckedIndexedAccess --target ES2022 --lib ES2022,DOM --typeRoots ./node_modules/@types)
           node "$tsc" "${flags[@]}" --module NodeNext --moduleResolution NodeNext consumer.mts
           node "$tsc" "${flags[@]}" --module ESNext --moduleResolution Bundler consumer.mts
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+          node "$tsc" --strict --noEmit --target ES2022 --lib ES2022,WebWorker --module ESNext --moduleResolution Bundler --typeRoots ./node_modules/@types consumer.mts
+          node "$tsc" --strict --noEmit --target ES2022 --lib ES2022 --module NodeNext --moduleResolution NodeNext --typeRoots "$GITHUB_WORKSPACE/node_modules/@types" --types node consumer.mts
+          node "$GITHUB_WORKSPACE/packages/core/scripts/check-workers.mjs" "$consumer"
       - run: pnpm verify
       - run: pnpm test:cross
       - run: pnpm test:ux

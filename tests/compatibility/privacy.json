@@ -1,0 +1,743 @@
+{
+  "reviews": {
+    "direct": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["ironwood"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "hidden",
+            "reason": "samePool"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "samePool"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "crossing": {
+      "plan": {
+        "inputs": ["sapling"],
+        "recipients": ["ironwood"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "inferable",
+            "reason": "poolTransfer"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "poolTransfer"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "migration": {
+      "plan": {
+        "inputs": ["orchard"],
+        "recipients": ["ironwood"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "inferable",
+            "reason": "poolTransfer"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "poolTransfer"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "payout": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["transparent"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "public",
+            "amount": "public",
+            "reason": "transparentOutput"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "publicRecipient"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "shielding": {
+      "plan": {
+        "inputs": ["transparent"],
+        "recipients": ["ironwood"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "public",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "inferable",
+            "reason": "shielding"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "publicSender"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "shielding"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "publicChange": {
+      "plan": {
+        "inputs": ["transparent"],
+        "recipients": ["ironwood"],
+        "change": ["transparent"]
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "public",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "inferable",
+            "reason": "shielding"
+          }
+        ],
+        "change": ["public"],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "publicSender"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "shielding"
+        },
+        {
+          "scope": "change",
+          "index": 0,
+          "code": "publicChange"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "pqPayout": {
+      "plan": {
+        "inputs": ["pqTransparent"],
+        "recipients": ["pqTransparent"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "public",
+        "recipients": [
+          {
+            "address": "public",
+            "amount": "public",
+            "reason": "transparentOutput"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "publicSender"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "publicRecipient"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "batch": {
+      "plan": {
+        "inputs": ["ironwood", "ironwood"],
+        "recipients": ["ironwood", "ironwood"],
+        "change": ["ironwood"]
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "hidden",
+            "reason": "samePool"
+          },
+          {
+            "address": "hidden",
+            "amount": "hidden",
+            "reason": "samePool"
+          }
+        ],
+        "change": ["hidden"],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "samePool"
+        },
+        {
+          "scope": "recipient",
+          "index": 1,
+          "code": "samePool"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "publicBatch": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["transparent", "pqTransparent"],
+        "change": []
+      },
+      "assessment": {
+        "status": "modeled",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "public",
+            "amount": "public",
+            "reason": "transparentOutput"
+          },
+          {
+            "address": "public",
+            "amount": "public",
+            "reason": "transparentOutput"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "publicRecipient"
+        },
+        {
+          "scope": "recipient",
+          "index": 1,
+          "code": "publicRecipient"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "mixedBatch": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["ironwood", "transparent"],
+        "change": []
+      },
+      "assessment": {
+        "status": "partial",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "unknown",
+            "reason": "complex"
+          },
+          {
+            "address": "public",
+            "amount": "public",
+            "reason": "transparentOutput"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "partialReview"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "unknownAmount"
+        },
+        {
+          "scope": "recipient",
+          "index": 1,
+          "code": "publicRecipient"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "missingChange": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["ironwood"],
+        "change": ["unknown"]
+      },
+      "assessment": {
+        "status": "partial",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "unknown",
+            "reason": "incomplete"
+          }
+        ],
+        "change": ["unknown"],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "partialReview"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "unknownAmount"
+        },
+        {
+          "scope": "change",
+          "index": 0,
+          "code": "unknownChange"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "unresolved": {
+      "plan": {
+        "inputs": ["unknown"],
+        "recipients": ["unknown"],
+        "change": []
+      },
+      "assessment": {
+        "status": "partial",
+        "sender": "unknown",
+        "recipients": [
+          {
+            "address": "unknown",
+            "amount": "unknown",
+            "reason": "incomplete"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "partialReview"
+        },
+        {
+          "scope": "transaction",
+          "code": "unknownSender"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "unknownRecipient"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "unrecognizedShielded": {
+      "plan": {
+        "inputs": ["shielded"],
+        "recipients": ["ironwood"],
+        "change": []
+      },
+      "assessment": {
+        "status": "partial",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "unknown",
+            "reason": "incomplete"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "partialReview"
+        },
+        {
+          "scope": "recipient",
+          "index": 0,
+          "code": "unknownAmount"
+        },
+        {
+          "scope": "transaction",
+          "code": "publicFee"
+        }
+      ]
+    },
+    "restrictedDestination": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["orchard"],
+        "change": []
+      },
+      "assessment": {
+        "status": "restricted",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "unknown",
+            "reason": "restricted"
+          }
+        ],
+        "change": [],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "restrictedPlan"
+        }
+      ]
+    },
+    "restrictedChange": {
+      "plan": {
+        "inputs": ["ironwood"],
+        "recipients": ["ironwood"],
+        "change": ["sapling"]
+      },
+      "assessment": {
+        "status": "restricted",
+        "sender": "hidden",
+        "recipients": [
+          {
+            "address": "hidden",
+            "amount": "unknown",
+            "reason": "restricted"
+          }
+        ],
+        "change": ["hidden"],
+        "fee": "public"
+      },
+      "notices": [
+        {
+          "scope": "transaction",
+          "code": "restrictedPlan"
+        }
+      ]
+    }
+  },
+  "rankings": {
+    "protectAmount": {
+      "plans": ["crossing", "direct"],
+      "expected": {
+        "decision": "recommended",
+        "recommendedIndex": 1,
+        "shortlist": [1],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [],
+            "rightAdvantages": [
+              {
+                "field": "recipientAmount",
+                "index": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "excludeMiddle": {
+      "plans": ["crossing", "restrictedDestination", "direct"],
+      "expected": {
+        "decision": "recommended",
+        "recommendedIndex": 2,
+        "shortlist": [2],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 2,
+            "leftAdvantages": [],
+            "rightAdvantages": [
+              {
+                "field": "recipientAmount",
+                "index": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "tradeoff": {
+      "plans": ["shielding", "payout"],
+      "expected": {
+        "decision": "tradeoff",
+        "recommendedIndex": null,
+        "shortlist": [0, 1],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [
+              {
+                "field": "recipientAddress",
+                "index": 0
+              }
+            ],
+            "rightAdvantages": [
+              {
+                "field": "sender"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "publicChange": {
+      "plans": ["shielding", "publicChange"],
+      "expected": {
+        "decision": "recommended",
+        "recommendedIndex": 0,
+        "shortlist": [0],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [
+              {
+                "field": "publicChange"
+              }
+            ],
+            "rightAdvantages": []
+          }
+        ]
+      }
+    },
+    "tied": {
+      "plans": ["migration", "crossing"],
+      "expected": {
+        "decision": "tie",
+        "recommendedIndex": null,
+        "shortlist": [0, 1],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [],
+            "rightAdvantages": []
+          }
+        ]
+      }
+    },
+    "incomplete": {
+      "plans": ["direct", "missingChange"],
+      "expected": {
+        "decision": "incomplete",
+        "recommendedIndex": null,
+        "shortlist": [],
+        "comparisons": []
+      }
+    },
+    "insufficient": {
+      "plans": ["restrictedChange", "direct"],
+      "expected": {
+        "decision": "insufficient",
+        "recommendedIndex": null,
+        "shortlist": [],
+        "comparisons": []
+      }
+    },
+    "twoRows": {
+      "plans": ["publicBatch", "batch"],
+      "expected": {
+        "decision": "recommended",
+        "recommendedIndex": 1,
+        "shortlist": [1],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [],
+            "rightAdvantages": [
+              {
+                "field": "recipientAddress",
+                "index": 0
+              },
+              {
+                "field": "recipientAmount",
+                "index": 0
+              },
+              {
+                "field": "recipientAddress",
+                "index": 1
+              },
+              {
+                "field": "recipientAmount",
+                "index": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "partialBeatsExclusion": {
+      "plans": ["direct", "restrictedDestination", "unresolved"],
+      "expected": {
+        "decision": "incomplete",
+        "recommendedIndex": null,
+        "shortlist": [],
+        "comparisons": []
+      }
+    },
+    "compareEveryPair": {
+      "plans": ["direct", "crossing", "payout"],
+      "expected": {
+        "decision": "recommended",
+        "recommendedIndex": 0,
+        "shortlist": [0],
+        "comparisons": [
+          {
+            "left": 0,
+            "right": 1,
+            "leftAdvantages": [
+              {
+                "field": "recipientAmount",
+                "index": 0
+              }
+            ],
+            "rightAdvantages": []
+          },
+          {
+            "left": 0,
+            "right": 2,
+            "leftAdvantages": [
+              {
+                "field": "recipientAddress",
+                "index": 0
+              },
+              {
+                "field": "recipientAmount",
+                "index": 0
+              }
+            ],
+            "rightAdvantages": []
+          },
+          {
+            "left": 1,
+            "right": 2,
+            "leftAdvantages": [
+              {
+                "field": "recipientAddress",
+                "index": 0
+              }
+            ],
+            "rightAdvantages": []
+          }
+        ]
+      }
+    }
+  }
+}

@@ -17,6 +17,8 @@ If the change affects the SDK contract or privacy model, describe the expected r
 
 ## Review a privacy rule
 
+Check the [SDK compatibility policy](docs/SDK_COMPATIBILITY.md) before changing an API or a serialized field. Run `pnpm verify:sdk`. Include the compatibility impact and explain any intentional baseline change. The [audit scope](docs/SDK_AUDIT.md) lists the evidence for an independent SDK review.
+
 Name the network, upgrade, observer and assumptions. Link the primary specification. Derive expected results separately from the implementation and include ambiguous or unsupported cases. Missing information must never make privacy look stronger.
 
 Keep shared rules in Rust and expose them through a strict SDK type. Keep presentation copy separate. Follow the [librustzcash coding conventions](https://github.com/zcash/librustzcash/blob/main/CONTRIBUTING.md#styleguides) for related Rust code. For wallet support claims, identify the platform, exact release, review date and primary evidence. Distinguish published claims from integration tests.

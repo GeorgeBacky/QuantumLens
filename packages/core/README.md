@@ -296,7 +296,7 @@ The read-only `mainnetUpgrades` array lists [NU8](https://zips.z.cash/zip-0280),
 - `simulateTransaction({from, to, amount?})` models a single recipient without cross-pool movement or additional public outputs. Supply an optional decimal string with at most eight fractional digits.
 - `checkReadiness({synced, nu8, ironwood, pqReceive})` accepts booleans or null. Results are prompts based on self-reported features.
 
-Invalid proposal and readiness summaries raise TypeError. Invalid decimal amounts in `simulateTransaction` raise RangeError. Never log inputs or raw exceptions. Alpha APIs may change. Pin the exact version and review the changelog.
+Invalid proposal and readiness summaries raise TypeError. Invalid decimal amounts in `simulateTransaction` raise RangeError. Never log inputs or raw exceptions. Pin a reviewed commit and read the [compatibility policy](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/SDK_COMPATIBILITY.md) and [wallet integration guide](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/WALLET_INTEGRATION.md) before upgrading. Include the platform declarations for `URL` and `AbortSignal`, such as Node, DOM or Web Worker types.
 
 ## Rules and provenance
 

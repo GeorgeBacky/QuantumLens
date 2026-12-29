@@ -4,7 +4,9 @@ A native Rust SDK for Zcash wallets. Explain what a payment could reveal on the 
 
 **Open Source Developer Alpha · Mainnet model · MIT**
 
-Use a trusted source checkout. The SDK has no independent security audit.
+Use a trusted source checkout. The SDK has no independent security audit. Read the [compatibility policy](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/SDK_COMPATIBILITY.md) before upgrading.
+
+**Use a path dependency.** The [registry entry matching quantum-core](https://crates.io/crates/quantum_core) belongs to a different project. This checkout keeps the local package name `quantum-core` and the Rust import `quantum_core`. A packaging test uses the proposed name `quantumlens-core` locally. Neither package is an official QuantumLens registry release.
 
 ## Run the Rust examples
 
