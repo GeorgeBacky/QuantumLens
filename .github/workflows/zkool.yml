@@ -1,0 +1,41 @@
+name: Zkool planner review
+on:
+  push:
+    branches: [main]
+    paths:
+      - "integrations/zkool/**"
+      - "crates/quantum-core/**"
+      - "Cargo.lock"
+      - ".github/workflows/zkool.yml"
+  pull_request:
+    paths:
+      - "integrations/zkool/**"
+      - "crates/quantum-core/**"
+      - "Cargo.lock"
+      - ".github/workflows/zkool.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.101.0"
+      CARGO_NET_RETRY: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+      - name: Prepare pinned sources and locked dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+          rustfmt --edition 2024 --check integrations/zkool/quantumlens.rs integrations/zkool/trial.rs
+          node integrations/zkool/prepare.mjs
+          cargo fetch --locked --manifest-path integrations/zkool/target/trial/Cargo.toml
+      - name: Exercise the planner and local reviews on synthetic inputs
+        run: cargo test --frozen --manifest-path integrations/zkool/target/trial/Cargo.toml --example zkool

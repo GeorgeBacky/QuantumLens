@@ -1,5 +1,6 @@
 [package]
 name = "quantum-core"
+publish = false
 license = "MIT"
 version = "0.2.0-alpha.3"
 edition = "2024"

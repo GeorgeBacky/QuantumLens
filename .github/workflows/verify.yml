@@ -85,6 +85,8 @@ jobs:
           flags=(--strict --noEmit --noUncheckedIndexedAccess --target ES2022 --lib ES2022,DOM --typeRoots ./node_modules/@types)
           node "$tsc" "${flags[@]}" --module NodeNext --moduleResolution NodeNext consumer.mts
           node "$tsc" "${flags[@]}" --module ESNext --moduleResolution Bundler consumer.mts
+          node "$tsc" --strict --noEmit --target ES2022 --lib ES2022,WebWorker --module ESNext --moduleResolution Bundler --typeRoots ./node_modules/@types consumer.mts
+          node "$tsc" --strict --noEmit --target ES2022 --lib ES2022 --module NodeNext --moduleResolution NodeNext --typeRoots "$GITHUB_WORKSPACE/node_modules/@types" --types node consumer.mts
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm verify
       - run: pnpm test:cross

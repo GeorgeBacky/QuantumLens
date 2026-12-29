@@ -4,6 +4,7 @@
   <a href="#what-a-wallet-can-show"><strong>Example</strong></a> &nbsp; · &nbsp;
   <a href="#compare-payment-options"><strong>Recommendations</strong></a> &nbsp; · &nbsp;
   <a href="packages/core/README.md"><strong>SDK reference</strong></a> &nbsp; · &nbsp;
+  <a href="docs/SDK_COMPATIBILITY.md"><strong>Compatibility</strong></a> &nbsp; · &nbsp;
   <a href="#build-and-run-the-examples"><strong>Quickstart</strong></a> &nbsp; · &nbsp;
   <a href="integrations/zingo-pc/README.md"><strong>Zingo PC</strong></a> &nbsp; · &nbsp;
   <a href="CONTRIBUTING.md"><strong>Contribute</strong></a>
@@ -105,6 +106,8 @@ The wallet must verify the same payment intent, recipients and amounts, check fe
 
 ## Add a review to a wallet
 
+The [wallet integration guide](docs/WALLET_INTEGRATION.md) shows how to order rows, cancel stale previews and handle unavailable comparisons. See the [API compatibility policy](docs/SDK_COMPATIBILITY.md) before upgrading an integration.
+
 1. **Read the selected pools from the wallet’s plan.** A receiver type alone cannot identify the pool. The NU8 mainnet model covers one payment step with 1–64 inputs, 1–64 recipients in display order and 0–64 change entries. Use `[]` for confirmed absence of change and `["unknown"]` when uncertain.
 2. **Choose an API for the draft.** Call `assessProposal()` for a snapshot or [`createProposalPreview()`](packages/core/README.md#preview-a-pool-only-proposal) for an editable draft. For indexed payments, [`createWalletPreview()`](packages/core/README.md#match-payments-to-wallet-rows) matches results to display rows and flags unsupported plans such as multiple steps or ephemeral change.
 3. **Discard stale results before rebuilding.** With either preview API, call `edit()` and hide the previous report on every change or retry. Run the returned function once. Read the latest `preview.state` and show an assessment only when `ready`. Call `clear()` on account change or close. Stop any worker on cancellation.
@@ -130,9 +133,13 @@ In the [Windows Hello trial](integrations/zingo-pc/hello/README.md#device-result
 
 The [Windows x64 replay](integrations/zingo-pc/windows/README.md) displays recorded reports without signing. The separate [regtest runner](integrations/zingo-pc/regtest/SIGNING.md) exercises native signing, mined confirmations, a fresh recipient scan and overlapping shield quotes on two local chains. See the [technical review](integrations/zingo-pc/REVIEW.md) and [external audit scope](integrations/zingo-pc/AUDIT.md) for evidence and outstanding checks.
 
+### Zkool planner
+
+The [Zkool prototype](integrations/zkool/README.md) runs pinned Rust planner code on fictional payments. It checks which inputs were selected and separates recipient outputs from change before passing pool categories to the SDK. It exercises the planning stage only. No full wallet build, signing or upstream adoption is implied.
+
 ## Build and run the examples
 
-Use Node.js 22.18 or newer, pnpm 11.25.0, Rust with rustup and a native linker. The [main CI workflow](.github/workflows/verify.yml) uses Node.js 24 and Rust 1.101.0. Run from the repository root.
+Use Node.js 22.18 or newer, pnpm 11.25.0, Rust with rustup and a native linker. The compatibility checks also need `tar`. The [main CI workflow](.github/workflows/verify.yml) uses Node.js 24 and Rust 1.101.0. Run from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -146,7 +153,8 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 
 | Command | What it exercises |
 | --- | --- |
-| `pnpm verify:sdk` | Build, type checks, Rust and TypeScript tests, dependency notices and a local archive in `dist/sdk/` without browser setup |
+| `pnpm verify:sdk` | Build, tests, notices, local archives, packed API checks, Rust consumer and benchmarks without browser setup |
+| `pnpm benchmark:sdk` | Exercise 392 synthetic pool combinations and measure reviews and recommendations after building |
 | `pnpm demo:review` | Five payment plans and the messages a user would see |
 | `pnpm demo:recommend` | Five decision types and a comparison that keeps the original indices after excluding a restricted option |
 | `pnpm demo:wallet-preview` | Indexed payment order, cancellation and unsupported plans |
@@ -154,7 +162,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 | `pnpm demo:pools` | [Wallet pool flags](packages/core/README.md#wallet-pool-review) and the [synthetic summary file](packages/core/examples/example.qlens.json) |
 | `pnpm demo:migration` | [A fictional migration to Ironwood](packages/core/README.md#migration-simulator) with balances and an illustrative fee |
 
-For a Rust-only example, run `cargo run --locked --example wallet` from the root with a native Rust toolchain. The [SDK guide](packages/core/README.md) covers the input types, failure states, local archive and other exports.
+For a Rust-only example, run `cargo run --locked --example wallet` from the root with a native Rust toolchain. Use the [local Cargo dependency](crates/quantum-core/README.md#add-the-local-dependency). The registry entry matching `quantum-core` belongs to another project. The [SDK guide](packages/core/README.md) covers the input types, failure states, local archive and other exports.
 
 ## Run the web app
 

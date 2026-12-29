@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Documented the 0.2 compatibility policy and added checks for both packed ESM entry points, Rust consumers, notice codes and shared privacy cases. Existing SDK signatures and versions are unchanged.
+
 - When restricted plans leave just two modeled options, the summary now makes clear that the comparison covers a subset of the submitted plans. Rankings and original candidate indices are unchanged. The Rust and TypeScript examples both demonstrate this case.
 
 ## 0.2.0-alpha.8

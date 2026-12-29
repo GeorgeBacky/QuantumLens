@@ -1,0 +1,572 @@
+import * as z from "zod/mini";
+declare const endpoint: z.ZodMiniEnum<{
+    shielded: "shielded";
+    transparent: "transparent";
+    pqTransparent: "pqTransparent";
+}>;
+declare const visibility: z.ZodMiniEnum<{
+    public: "public";
+    hidden: "hidden";
+    inferable: "inferable";
+}>;
+declare const fields: z.ZodMiniObject<{
+    sender: z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        inferable: "inferable";
+    }>;
+    recipient: z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        inferable: "inferable";
+    }>;
+    amount: z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        inferable: "inferable";
+    }>;
+    fee: z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        inferable: "inferable";
+    }>;
+}, z.core.$strict>;
+declare const address: z.ZodMiniObject<{
+    network: z.ZodMiniEnum<{
+        mainnet: "mainnet";
+        testnet: "testnet";
+        regtest: "regtest";
+    }>;
+    format: z.ZodMiniEnum<{
+        transparent: "transparent";
+        sapling: "sapling";
+        tex: "tex";
+        unified: "unified";
+    }>;
+    receivers: z.ZodMiniArray<z.ZodMiniEnum<{
+        p2pkh: "p2pkh";
+        p2sh: "p2sh";
+        sapling: "sapling";
+        orchard: "orchard";
+        pqP2sh: "pqP2sh";
+        unknown: "unknown";
+    }>>;
+    hasMetadata: z.ZodMiniBoolean<boolean>;
+}, z.core.$strict>;
+declare const scenario: z.ZodMiniObject<{
+    from: z.ZodMiniEnum<{
+        shielded: "shielded";
+        transparent: "transparent";
+        pqTransparent: "pqTransparent";
+    }>;
+    to: z.ZodMiniEnum<{
+        shielded: "shielded";
+        transparent: "transparent";
+        pqTransparent: "pqTransparent";
+    }>;
+    amount: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strict>;
+export type Endpoint = z.infer<typeof endpoint>;
+export type Scenario = z.infer<typeof scenario>;
+export type AddressInfo = z.infer<typeof address>;
+export type Visibility = z.infer<typeof visibility>;
+export type PrivacyReport = {
+    kind: "simulated";
+    from: Endpoint;
+    to: Endpoint;
+    amount: string | null;
+    visibility: z.infer<typeof fields>;
+};
+export declare function simulateTransaction(input: Scenario): PrivacyReport;
+export declare function inspectAddress(input: string): AddressInfo | null;
+export type PaymentOption = {
+    to: Endpoint;
+    restrictedSources: Endpoint[];
+    receivers: AddressInfo["receivers"];
+    bySource: Record<Endpoint, PrivacyReport["visibility"]>;
+};
+export type AddressInspection = AddressInfo & {
+    limitation: "network" | "metadata" | "unknown" | "tex" | "unsupported" | null;
+    options: PaymentOption[];
+};
+export declare function inspectPaymentOptions(input: string): AddressInspection | null;
+declare const pool: z.ZodMiniEnum<{
+    shielded: "shielded";
+    transparent: "transparent";
+    pqTransparent: "pqTransparent";
+    sapling: "sapling";
+    orchard: "orchard";
+    unknown: "unknown";
+    ironwood: "ironwood";
+}>;
+declare const proposal: z.ZodMiniObject<{
+    inputs: z.ZodMiniArray<z.ZodMiniEnum<{
+        shielded: "shielded";
+        transparent: "transparent";
+        pqTransparent: "pqTransparent";
+        sapling: "sapling";
+        orchard: "orchard";
+        unknown: "unknown";
+        ironwood: "ironwood";
+    }>>;
+    recipients: z.ZodMiniArray<z.ZodMiniEnum<{
+        shielded: "shielded";
+        transparent: "transparent";
+        pqTransparent: "pqTransparent";
+        sapling: "sapling";
+        orchard: "orchard";
+        unknown: "unknown";
+        ironwood: "ironwood";
+    }>>;
+    change: z.ZodMiniArray<z.ZodMiniEnum<{
+        shielded: "shielded";
+        transparent: "transparent";
+        pqTransparent: "pqTransparent";
+        sapling: "sapling";
+        orchard: "orchard";
+        unknown: "unknown";
+        ironwood: "ironwood";
+    }>>;
+}, z.core.$strict>;
+declare const assessment: z.ZodMiniObject<{
+    status: z.ZodMiniEnum<{
+        restricted: "restricted";
+        modeled: "modeled";
+        partial: "partial";
+    }>;
+    sender: z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        unknown: "unknown";
+    }>;
+    recipients: z.ZodMiniArray<z.ZodMiniObject<{
+        address: z.ZodMiniEnum<{
+            public: "public";
+            hidden: "hidden";
+            unknown: "unknown";
+        }>;
+        amount: z.ZodMiniEnum<{
+            public: "public";
+            hidden: "hidden";
+            inferable: "inferable";
+            unknown: "unknown";
+        }>;
+        reason: z.ZodMiniEnum<{
+            transparentOutput: "transparentOutput";
+            poolTransfer: "poolTransfer";
+            samePool: "samePool";
+            shielding: "shielding";
+            complex: "complex";
+            incomplete: "incomplete";
+            restricted: "restricted";
+        }>;
+    }, z.core.$strict>>;
+    change: z.ZodMiniArray<z.ZodMiniEnum<{
+        public: "public";
+        hidden: "hidden";
+        unknown: "unknown";
+    }>>;
+    fee: z.ZodMiniLiteral<"public">;
+}, z.core.$strict>;
+export type Pool = z.infer<typeof pool>;
+export type Proposal = z.infer<typeof proposal>;
+export type Assessment = z.infer<typeof assessment>;
+declare const notices: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+    z.ZodMiniObject<{
+        scope: z.ZodMiniLiteral<"transaction">;
+        code: z.ZodMiniEnum<{
+            restrictedPlan: "restrictedPlan";
+            partialReview: "partialReview";
+            publicSender: "publicSender";
+            unknownSender: "unknownSender";
+            publicFee: "publicFee";
+        }>;
+        message: z.ZodMiniString<string>;
+    }, z.core.$strict>,
+    z.ZodMiniObject<{
+        scope: z.ZodMiniLiteral<"recipient">;
+        index: z.ZodMiniInt;
+        code: z.ZodMiniEnum<{
+            poolTransfer: "poolTransfer";
+            samePool: "samePool";
+            shielding: "shielding";
+            publicRecipient: "publicRecipient";
+            unknownRecipient: "unknownRecipient";
+            unknownAmount: "unknownAmount";
+        }>;
+        message: z.ZodMiniString<string>;
+    }, z.core.$strict>,
+    z.ZodMiniObject<{
+        scope: z.ZodMiniLiteral<"change">;
+        index: z.ZodMiniInt;
+        code: z.ZodMiniEnum<{
+            publicChange: "publicChange";
+            unknownChange: "unknownChange";
+        }>;
+        message: z.ZodMiniString<string>;
+    }, z.core.$strict>
+], "scope">>;
+export type PrivacyNotice = z.infer<typeof notices>[number];
+export type PaymentReview = {
+    assessment: Assessment;
+    notices: PrivacyNotice[];
+};
+export declare function assessProposal(input: Proposal): Assessment;
+export declare function explainAssessment(input: Assessment): PrivacyNotice[];
+export declare function reviewPayment(input: Proposal): PaymentReview;
+declare const advantage: z.ZodMiniDiscriminatedUnion<[
+    z.ZodMiniObject<{
+        field: z.ZodMiniEnum<{
+            sender: "sender";
+            publicChange: "publicChange";
+        }>;
+    }, z.core.$strict>,
+    z.ZodMiniObject<{
+        field: z.ZodMiniEnum<{
+            recipientAddress: "recipientAddress";
+            recipientAmount: "recipientAmount";
+        }>;
+        index: z.ZodMiniInt;
+    }, z.core.$strict>
+], "field">;
+declare const comparison: z.ZodMiniObject<{
+    left: z.ZodMiniInt;
+    right: z.ZodMiniInt;
+    leftAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+        z.ZodMiniObject<{
+            field: z.ZodMiniEnum<{
+                sender: "sender";
+                publicChange: "publicChange";
+            }>;
+        }, z.core.$strict>,
+        z.ZodMiniObject<{
+            field: z.ZodMiniEnum<{
+                recipientAddress: "recipientAddress";
+                recipientAmount: "recipientAmount";
+            }>;
+            index: z.ZodMiniInt;
+        }, z.core.$strict>
+    ], "field">>;
+    rightAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+        z.ZodMiniObject<{
+            field: z.ZodMiniEnum<{
+                sender: "sender";
+                publicChange: "publicChange";
+            }>;
+        }, z.core.$strict>,
+        z.ZodMiniObject<{
+            field: z.ZodMiniEnum<{
+                recipientAddress: "recipientAddress";
+                recipientAmount: "recipientAmount";
+            }>;
+            index: z.ZodMiniInt;
+        }, z.core.$strict>
+    ], "field">>;
+}, z.core.$strict>;
+declare const recommendation: z.ZodMiniDiscriminatedUnion<[
+    z.ZodMiniObject<{
+        decision: z.ZodMiniLiteral<"recommended">;
+        recommendedIndex: z.ZodMiniInt;
+        assessments: z.ZodMiniArray<z.ZodMiniObject<{
+            status: z.ZodMiniEnum<{
+                restricted: "restricted";
+                modeled: "modeled";
+                partial: "partial";
+            }>;
+            sender: z.ZodMiniEnum<{
+                public: "public";
+                hidden: "hidden";
+                unknown: "unknown";
+            }>;
+            recipients: z.ZodMiniArray<z.ZodMiniObject<{
+                address: z.ZodMiniEnum<{
+                    public: "public";
+                    hidden: "hidden";
+                    unknown: "unknown";
+                }>;
+                amount: z.ZodMiniEnum<{
+                    public: "public";
+                    hidden: "hidden";
+                    inferable: "inferable";
+                    unknown: "unknown";
+                }>;
+                reason: z.ZodMiniEnum<{
+                    transparentOutput: "transparentOutput";
+                    poolTransfer: "poolTransfer";
+                    samePool: "samePool";
+                    shielding: "shielding";
+                    complex: "complex";
+                    incomplete: "incomplete";
+                    restricted: "restricted";
+                }>;
+            }, z.core.$strict>>;
+            change: z.ZodMiniArray<z.ZodMiniEnum<{
+                public: "public";
+                hidden: "hidden";
+                unknown: "unknown";
+            }>>;
+            fee: z.ZodMiniLiteral<"public">;
+        }, z.core.$strict>>;
+        comparisons: z.ZodMiniArray<z.ZodMiniObject<{
+            left: z.ZodMiniInt;
+            right: z.ZodMiniInt;
+            leftAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        sender: "sender";
+                        publicChange: "publicChange";
+                    }>;
+                }, z.core.$strict>,
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        recipientAddress: "recipientAddress";
+                        recipientAmount: "recipientAmount";
+                    }>;
+                    index: z.ZodMiniInt;
+                }, z.core.$strict>
+            ], "field">>;
+            rightAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        sender: "sender";
+                        publicChange: "publicChange";
+                    }>;
+                }, z.core.$strict>,
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        recipientAddress: "recipientAddress";
+                        recipientAmount: "recipientAmount";
+                    }>;
+                    index: z.ZodMiniInt;
+                }, z.core.$strict>
+            ], "field">>;
+        }, z.core.$strict>>;
+        shortlist: z.ZodMiniArray<z.ZodMiniInt>;
+        message: z.ZodMiniString<string>;
+    }, z.core.$strict>,
+    z.ZodMiniObject<{
+        decision: z.ZodMiniEnum<{
+            incomplete: "incomplete";
+            tie: "tie";
+            tradeoff: "tradeoff";
+            insufficient: "insufficient";
+        }>;
+        recommendedIndex: z.ZodMiniNull;
+        assessments: z.ZodMiniArray<z.ZodMiniObject<{
+            status: z.ZodMiniEnum<{
+                restricted: "restricted";
+                modeled: "modeled";
+                partial: "partial";
+            }>;
+            sender: z.ZodMiniEnum<{
+                public: "public";
+                hidden: "hidden";
+                unknown: "unknown";
+            }>;
+            recipients: z.ZodMiniArray<z.ZodMiniObject<{
+                address: z.ZodMiniEnum<{
+                    public: "public";
+                    hidden: "hidden";
+                    unknown: "unknown";
+                }>;
+                amount: z.ZodMiniEnum<{
+                    public: "public";
+                    hidden: "hidden";
+                    inferable: "inferable";
+                    unknown: "unknown";
+                }>;
+                reason: z.ZodMiniEnum<{
+                    transparentOutput: "transparentOutput";
+                    poolTransfer: "poolTransfer";
+                    samePool: "samePool";
+                    shielding: "shielding";
+                    complex: "complex";
+                    incomplete: "incomplete";
+                    restricted: "restricted";
+                }>;
+            }, z.core.$strict>>;
+            change: z.ZodMiniArray<z.ZodMiniEnum<{
+                public: "public";
+                hidden: "hidden";
+                unknown: "unknown";
+            }>>;
+            fee: z.ZodMiniLiteral<"public">;
+        }, z.core.$strict>>;
+        comparisons: z.ZodMiniArray<z.ZodMiniObject<{
+            left: z.ZodMiniInt;
+            right: z.ZodMiniInt;
+            leftAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        sender: "sender";
+                        publicChange: "publicChange";
+                    }>;
+                }, z.core.$strict>,
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        recipientAddress: "recipientAddress";
+                        recipientAmount: "recipientAmount";
+                    }>;
+                    index: z.ZodMiniInt;
+                }, z.core.$strict>
+            ], "field">>;
+            rightAdvantages: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        sender: "sender";
+                        publicChange: "publicChange";
+                    }>;
+                }, z.core.$strict>,
+                z.ZodMiniObject<{
+                    field: z.ZodMiniEnum<{
+                        recipientAddress: "recipientAddress";
+                        recipientAmount: "recipientAmount";
+                    }>;
+                    index: z.ZodMiniInt;
+                }, z.core.$strict>
+            ], "field">>;
+        }, z.core.$strict>>;
+        shortlist: z.ZodMiniArray<z.ZodMiniInt>;
+        message: z.ZodMiniString<string>;
+    }, z.core.$strict>
+], "decision">;
+export type PaymentCandidate = {
+    readonly [K in keyof Proposal]: readonly Pool[];
+};
+export type PrivacyAdvantage = z.infer<typeof advantage>;
+export type PrivacyComparison = z.infer<typeof comparison>;
+export type PrivacyRecommendation = z.infer<typeof recommendation>;
+export declare function recommendPayment(candidates: readonly PaymentCandidate[]): PrivacyRecommendation;
+export type ProposalPreviewState = {
+    kind: "idle" | "editing" | "pending";
+} | {
+    kind: "ready";
+    assessment: Assessment;
+} | {
+    kind: "error";
+    reason: "input" | "engine";
+};
+type DraftPreview<Input, State> = {
+    readonly state: State;
+    edit(): (summary: Input) => Promise<void>;
+    clear(): void;
+};
+export type ProposalPreview = DraftPreview<Proposal, ProposalPreviewState>;
+export type WalletPlan = {
+    network: "mainnet";
+    steps: readonly ({
+        kind: "linked" | "internal";
+    } | {
+        kind: "payment";
+        inputs: readonly Pool[];
+        displayOrder: readonly number[];
+        payments: readonly {
+            index: number;
+            pool: Pool;
+        }[];
+        change: readonly {
+            pool: Pool;
+            ephemeral: boolean;
+        }[];
+    })[];
+};
+type Unsupported = {
+    kind: "unsupported";
+    reason: "multiStep" | "linked" | "internal" | "ephemeral";
+};
+export type WalletPreviewState = ProposalPreviewState | Unsupported;
+export type WalletPreview = DraftPreview<WalletPlan, WalletPreviewState>;
+export type WalletRecommendation = {
+    kind: "ready";
+    recommendation: PrivacyRecommendation;
+} | {
+    kind: "error";
+    reason: "input" | "engine";
+} | Unsupported;
+export declare function recommendWalletPayment(candidates: readonly WalletPlan[]): WalletRecommendation;
+export declare function createProposalPreview(assess?: (summary: Proposal) => Assessment | Promise<Assessment>): ProposalPreview;
+export declare function createWalletPreview(assess?: (summary: Proposal, signal: AbortSignal) => Assessment | Promise<Assessment>): WalletPreview;
+declare const migration: z.ZodMiniObject<{
+    source: z.ZodMiniEnum<{
+        sapling: "sapling";
+        orchard: "orchard";
+    }>;
+    sourceBalance: z.ZodMiniString<string>;
+    ironwoodBalance: z.ZodMiniString<string>;
+    amount: z.ZodMiniString<string>;
+    logicalActions: z.ZodMiniLiteral<6 | 4 | 8>;
+}, z.core.$strict>;
+export type MigrationInput = z.infer<typeof migration>;
+type MigrationBalances = {
+    source: string;
+    ironwood: string;
+};
+export type MigrationResult = {
+    kind: "invalid";
+    reason: "input" | "sourceBalance" | "ironwoodBalance" | "amount" | "overBalance" | "fee" | "supply";
+} | {
+    kind: "simulated";
+    source: MigrationInput["source"];
+    destination: "ironwood";
+    before: MigrationBalances;
+    after: MigrationBalances;
+    amount: string;
+    logicalActions: MigrationInput["logicalActions"];
+    fee: string;
+    credited: string;
+    visibility: {
+        sender: "hidden";
+        recipient: "hidden";
+        amount: "inferable";
+        fee: "public";
+    };
+};
+export declare function simulateMigration(input: MigrationInput): MigrationResult;
+declare const wallet: z.ZodMiniObject<{
+    synced: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+    nu8: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+    ironwood: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+    pqReceive: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+}, z.core.$strict>;
+export type WalletChecks = z.infer<typeof wallet>;
+export type Check = "sync" | "checkUpgrade" | "checkShielded" | "checkPq";
+export declare function checkReadiness(input: WalletChecks): Check[];
+declare const summary: z.ZodMiniObject<{
+    schemaVersion: z.ZodMiniLiteral<1>;
+    network: z.ZodMiniLiteral<"mainnet">;
+    syncComplete: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+    pools: z.ZodMiniObject<{
+        transparent: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+        sapling: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+        orchard: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+        ironwood: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+        sprout: z.ZodMiniNullable<z.ZodMiniBoolean<boolean>>;
+    }, z.core.$strict>;
+}, z.core.$strict>;
+export type WalletSummary = z.infer<typeof summary>;
+export type WalletPool = keyof WalletSummary["pools"];
+export declare const walletSummaryMaxBytes = 4096;
+declare const routes: readonly [
+    "transparent",
+    "sapling",
+    "orchard",
+    "ironwood"
+];
+export type WalletFinding = "confirmSync" | "finishSync" | "publicFunds" | "saplingLimits" | "orchardLimits" | "shieldedFunds" | "sproutLimits" | "missingPools" | "noneReported";
+export type WalletAssessment = {
+    status: "syncRequired" | "partial" | "reviewed";
+    unknown: WalletPool[];
+    findings: WalletFinding[];
+    examples: {
+        from: (typeof routes)[number];
+        to: "ironwood";
+        sender: Assessment["sender"];
+        recipient: Assessment["recipients"][number]["address"];
+        amount: Assessment["recipients"][number]["amount"];
+        fee: Assessment["fee"];
+    }[];
+};
+export declare function encodeWalletSummary(input: WalletSummary): string;
+export declare function parseWalletSummary(text: string): WalletSummary | null;
+export declare function assessWallet(input: WalletSummary): WalletAssessment;
+export {};
