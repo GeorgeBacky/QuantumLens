@@ -170,7 +170,7 @@ test("wallet readiness distinguishes an unknown answer from missing support on m
 test("private inputs only accept edits once their handlers are attached", async ({ page }) => {
   for (const [path, controls] of [
     ["/inspector/", ["#address", 'input[type="file"]']],
-    ["/wallet/", ['input[type="radio"]', 'input[type="file"]']],
+    ["/wallet/", ['input[type="radio"]', 'input[type="file"]', ".hero-actions button"]],
     ["/readiness/", [".resource-check select"]],
     ["/developers/", [".lab-group select"]],
   ] as const) {

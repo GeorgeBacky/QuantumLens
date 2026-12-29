@@ -185,8 +185,13 @@ test("the homepage links to a standalone wallet page with keyboard controls", as
   await tools.press("Enter");
   await nav.getByRole("link", { name: "Wallet analysis", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/wallet\/$/);
-  await page.getByRole("button", { name: "Start review" }).press("Enter");
-  await radio(page, "Sync complete", "Unsure").press("ArrowLeft");
+  const start = page.getByRole("button", { name: "Start review" });
+  await expect(start).toBeEnabled();
+  await start.press("Enter");
+  await expect(page.locator("#wallet-answers")).toBeFocused();
+  const unsure = radio(page, "Sync complete", "Unsure");
+  await expect(unsure).toBeEnabled();
+  await unsure.press("ArrowLeft");
   await expect(radio(page, "Sync complete", "No")).toBeChecked();
   await page.getByRole("button", { name: "Review answers" }).press("Enter");
   await expect(page.locator("#wallet-report")).toBeFocused();

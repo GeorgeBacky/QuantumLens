@@ -376,12 +376,18 @@ export function WalletAnalysis({
               entering amounts or connecting it.
             </p>
             <div className="hero-actions">
-              <Button className="ts-button" size="lg" onClick={() => go("wallet-answers")}>
+              <Button
+                className="ts-button"
+                size="lg"
+                disabled={!ready}
+                onClick={() => go("wallet-answers")}
+              >
                 Start review <ArrowDown size={18} />
               </Button>
               <Button
                 className="example-link"
                 variant="link"
+                disabled={!ready}
                 onClick={() => {
                   setSummary(example);
                   run({ type: "poolReview", summary: example }, "example");
