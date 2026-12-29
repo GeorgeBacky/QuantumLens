@@ -33,7 +33,7 @@ function documentFor(route) {
   return `<head><meta http-equiv="Content-Security-Policy" content="${policy}">${offline ? "" : assets}</head>`;
 }
 
-async function fixture(t) {
+async function fixture(t, separator = "/") {
   const parent = await realpath(tmpdir());
   const root = await mkdtemp(join(parent, "quantumlens-stage-"));
   t.after(async () => {
@@ -64,7 +64,8 @@ async function fixture(t) {
     await save(`${dir}index.html`, documentFor(route));
     await save(`${dir}index.txt`, "index");
     await save(`${dir}__next._tree.txt`, `0:{"b":"${build}"}`);
-    await save(route ? `${dir}__next.${route}/__PAGE__.txt` : "__next.__PAGE__.txt", "data");
+    const segment = route ? `${dir}__next.${route}${separator}__PAGE__.txt` : "__next.__PAGE__.txt";
+    await save(segment, "data");
   }
   await save("404.html", documentFor("404"));
   await save("404/index.html", documentFor("404"));
@@ -129,12 +130,27 @@ test("staging creates distinct runs with a reproducible static inventory and opt
   assert.ok(paths.includes(`site/${lazy}`));
 });
 
+test("POSIX page segments are staged exactly once and cannot mix with Windows paths", async (t) => {
+  const { source, stage, save } = await fixture(t, ".");
+  const result = await stage();
+  const inventory = await readFile(join(result.run, "site.sha256"), "utf8");
+  assert.equal(result.hashed, 60);
+  assert.ok(inventory.includes("  site/guide/__next.guide.__PAGE__.txt\n"));
+  const flat = "guide/__next.guide.__PAGE__.txt";
+  await save("guide/__next.guide/__PAGE__.txt", "duplicate");
+  await assert.rejects(stage(), /unexpected files/i);
+  await rm(join(source, flat));
+  await assert.rejects(stage(), /missing required export file/i);
+});
+
 test("unrelated files, unreferenced chunks and links never enter a deployment", async (t) => {
   const { source, destination, stage, save } = await fixture(t);
   for (const path of [
     "wallet.qlens.json",
     "wallet/seed.txt",
     "guide/__next.guide/notes.txt",
+    "guide/__next.guide.__PAGE__.txt",
+    "guide/__next.guide.notes.txt",
     "visitor.log",
     ".env",
     `${main}.map`,

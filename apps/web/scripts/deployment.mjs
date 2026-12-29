@@ -63,12 +63,17 @@ export async function collectSite(source) {
     "SHA256SUMS.txt",
     "zcash.webp",
   ]);
+  // Next flattens POSIX separators to dots but preserves Windows subdirectories.
+  // Choose one layout for the entire build. Mixed or duplicate segments must fail.
+  const separator = remaining.has("developers/__next.developers.__PAGE__.txt") ? "." : "/";
   for (const route of routes) {
     const prefix = route ? `${route}/` : "";
     expected.add(`${prefix}index.html`);
     expected.add(`${prefix}index.txt`);
     expected.add(`${prefix}__next._tree.txt`);
-    expected.add(route ? `${prefix}__next.${route}/__PAGE__.txt` : "__next.__PAGE__.txt");
+    expected.add(
+      route ? `${prefix}__next.${route}${separator}__PAGE__.txt` : "__next.__PAGE__.txt",
+    );
   }
   const files = new Map();
   // Set iteration visits new entries, including chunks imported by other chunks.
