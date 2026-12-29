@@ -1,0 +1,1959 @@
+diff --git a/native/Cargo.lock b/native/Cargo.lock
+index b9d83b0..c8fb71a 100644
+--- a/native/Cargo.lock
++++ b/native/Cargo.lock
+@@ -6875,4 +6875,13 @@ dependencies = [
+ ]
+
++[[package]]
++name = "portpicker"
++version = "0.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be97d76faf1bfab666e1375477b23fde79eccf0276e9b63b92a39d676a889ba9"
++dependencies = [
++ "rand 0.8.7",
++]
++
+ [[package]]
+ name = "potential_utf"
+@@ -7151,4 +7160,13 @@ dependencies = [
+ ]
+
++[[package]]
++name = "quantum-core"
++version = "0.2.0-alpha.1"
++dependencies = [
++ "serde",
++ "zcash_address",
++ "zcash_protocol",
++]
++
+ [[package]]
+ name = "quick-error"
+@@ -10840,4 +10858,6 @@ dependencies = [
+  "orchard",
+  "pepper-sync",
++ "portpicker",
++ "prost 0.14.4",
+  "rand 0.10.2",
+  "sapling-crypto",
+@@ -10846,6 +10866,9 @@ dependencies = [
+  "serde_json",
+  "shardtree",
++ "tempfile",
+  "thiserror 2.0.19",
+  "tokio",
++ "tokio-stream",
++ "tonic",
+  "tracing",
+  "zcash_address",
+@@ -10871,4 +10894,5 @@ dependencies = [
+  "bip0039",
+  "cc",
++ "getrandom 0.3.3",
+  "hex",
+  "http",
+@@ -10881,4 +10905,5 @@ dependencies = [
+  "once_cell",
+  "pepper-sync",
++ "quantum-core",
+  "reqwest 0.12.28",
+  "rusqlite",
+@@ -10892,4 +10917,5 @@ dependencies = [
+  "zcash_keys",
+  "zcash_note_encryption",
++ "zcash_primitives",
+  "zcash_proofs",
+  "zcash_protocol",
+diff --git a/native/Cargo.toml b/native/Cargo.toml
+index 56b2a71..a079169 100644
+--- a/native/Cargo.toml
++++ b/native/Cargo.toml
+@@ -13,4 +13,6 @@ crate-type = ["cdylib"]
+
+ [dependencies]
++quantum-core = { path = "quantum-core" }
++getrandom = "=0.3.3"
+ # Versions match the zingolib lockfile at the commit this resolves to: the
+ # librustzcash NU7 pre-release cohort, all from crates.io. Ground truth = that
+@@ -376,4 +378,7 @@ windows = { version = "0.61", features = ["Security_Credentials_UI"] }
+ cc = "1"
+
++[dev-dependencies]
++zcash_primitives = "=0.32.1"
++
+ [profile.release]
+ debug = 1
+@@ -390,2 +395,5 @@ debug = 1
+ # first removing `with_panic_guard` everywhere and propagating errors via
+ # `Result` only.
++
++[features]
++quantumlens-fixtures = ["zingolib/experimental"]
+diff --git a/native/src/lib.rs b/native/src/lib.rs
+index c920915..a6f1e41 100644
+--- a/native/src/lib.rs
++++ b/native/src/lib.rs
+@@ -14,4 +14,6 @@ extern "C" {
+
+ mod background;
++mod quantumlens;
++mod quantumlens_pc;
+ #[cfg(test)]
+ mod lock_discipline_tests;
+@@ -493,4 +495,7 @@ where
+         }
+     };
++    // This is the only access that can replace or remove the open client.
++    // Never let a review cross a wallet session, even on a same-wallet reopen.
++    quantumlens_pc::forget();
+     f(&mut guard)
+ }
+@@ -3031,5 +3036,28 @@ fn interpret_memo_string(memo_str: String) -> Result<MemoBytes, String> {
+     };
+     MemoBytes::from_bytes(&s_bytes)
+-        .map_err(|_| format!("Error creating output. Memo '{:?}' is too long", memo_str))
++        .map_err(|_| "Error creating output. Memo is too long".to_string())
++}
++
++// Quotes, reviews and ordinary send proposals must interpret payments identically.
++fn send_request(payments: &json::JsonValue) -> Result<zcash_client_backend::zip321::TransactionRequest, String> {
++    let mut receivers = Receivers::new();
++    for row in payments.members() {
++        let address = row["address"].as_str().ok_or("Missing address")?;
++        let recipient_address = ZcashAddress::try_from_encoded(address)
++            .map_err(|e| format!("Invalid address: {}", cause_chain(&e)))?;
++        let amount = Zatoshis::from_u64(row["amount"].as_u64().ok_or("Missing amount")?)
++            .map_err(|e| format!("Invalid amount: {e}"))?;
++        let memo = row["memo"].as_str()
++            .map(|m| interpret_memo_string(m.to_string()))
++            .transpose()
++            .map_err(|e| format!("Invalid memo: {e}"))?;
++        receivers.push(zingolib::data::receivers::Receiver {
++            recipient_address,
++            amount,
++            memo,
++        });
++    }
++    transaction_request_from_receivers(receivers)
++        .map_err(|e| format!("Request Error: {}", cause_chain(&e)))
+ }
+
+@@ -3046,46 +3074,12 @@ fn send(mut cx: FunctionContext) -> JsResult<JsPromise> {
+                 let json_args = match json::parse(&send_json) {
+                     Ok(parsed) => parsed,
+-                    // With the position and the character that broke it: a
+-                    // malformed send payload is a bug to locate, not a fact
+-                    // to state.
+-                    Err(e) => {
+-                        return object! { "error" => format!("it is not a valid JSON. {e}") }
+-                            .pretty(2);
+-                    }
++                    Err(_) => return quantumlens_pc::preview_error(),
+                 };
+-                let mut receivers = Receivers::new();
+-                for j in json_args.members() {
+-                    let recipient_address = match j["address"].as_str() {
+-                        Some(addr) => match ZcashAddress::try_from_encoded(addr) {
+-                            Ok(a) => a,
+-                            Err(e) => return object! { "error" => format!("Invalid address: {}", cause_chain(&e)) }.pretty(2),
+-                        },
+-                        None => return object! { "error" => "Missing address" }.pretty(2),
+-                    };
+-                    let amount = match j["amount"].as_u64() {
+-                        Some(a) => match Zatoshis::from_u64(a) {
+-                            Ok(a) => a,
+-                            Err(e) => return object! { "error" => format!("Invalid amount: {e}") }.pretty(2),
+-                        },
+-                        None => return object! { "error" => "Missing amount" }.pretty(2),
+-                    };
+-                    let memo = if let Some(m) = j["memo"].as_str() {
+-                        match interpret_memo_string(m.to_string()) {
+-                            Ok(memo_bytes) => Some(memo_bytes),
+-                            Err(e) => return object! { "error" => format!("Invalid memo: {e}") }.pretty(2),
+-                        }
+-                    } else {
+-                        None
+-                    };
+-                    receivers.push(zingolib::data::receivers::Receiver {
+-                        recipient_address,
+-                        amount,
+-                        memo,
+-                    });
++                if !json_args.is_array() {
++                    return quantumlens_pc::preview(lightclient, json_args).await;
+                 }
+-                let request = match transaction_request_from_receivers(receivers)
+-                {
++                let request = match send_request(&json_args) {
+                     Ok(request) => request,
+-                    Err(e) => return object! { "error" => format!("Request Error: {}", cause_chain(&e)) }.pretty(2),
++                    Err(error) => return object! { "error" => error }.pretty(2),
+                 };
+                 // A memo-bearing deposit is not proposed here. It has its
+@@ -3351,7 +3345,21 @@ fn clear_proposal(mut cx: FunctionContext) -> JsResult<JsPromise> {
+
+ fn confirm(mut cx: FunctionContext) -> JsResult<JsPromise> {
++    // Only the existing no-argument call may consume a shield or swap proposal.
++    // A malformed reviewed call must never fall back to that behavior.
++    let reviewed = match cx.len() {
++        0 => None,
++        1 => Some(cx.argument::<JsString>(0)?.value(&mut cx)),
++        _ => return cx.throw_type_error("Invalid confirmation arguments"),
++    };
+     spawn_promise(&mut cx, move || -> Result<String, ZingolibError> {
+         with_initialized_lightclient(|lightclient| {
+             Ok(RT.block_on(async move {
++                // Keep selection, verification and the existing confirm under
++                // the same exclusive client lock. No other IPC may interleave.
++                if let Some(raw) = &reviewed {
++                    if !quantumlens_pc::prepare_reviewed(lightclient, raw).await {
++                        return object! { "error" => "quantumlens-review-changed" }.pretty(2);
++                    }
++                }
+                 match lightclient
+                     .send_stored_proposal(true)
+@@ -3364,4 +3372,9 @@ fn confirm(mut cx: FunctionContext) -> JsResult<JsPromise> {
+                     // which names the call that failed and nothing about why.
+                     Err(e) => {
++                        // Preflight can fail before zingolib takes the proposal.
++                        // Do not leave a reviewed send for a future bare confirm.
++                        if reviewed.is_some() {
++                            lightclient.clear_proposal().await;
++                        }
+                         object! { "error" => cause_chain(&e) }
+                     }
+diff --git a/public/electron.js b/public/electron.js
+index 4fcfeb6..bed9ef1 100644
+--- a/public/electron.js
++++ b/public/electron.js
+@@ -2024,6 +2024,7 @@ ipcMain.handle("native:set_config_wallet_to_prod", (_e, perf, min_conf) =>
+  *
+  * The Send screen asks first (`spend:authorize`), so its progress starts only
+- * after the person answered. That answer is spent by the next confirm alone,
+- * and only within SPEND_AUTHORIZATION_MS.
++ * after the person answered. A reviewed send additionally binds the answer to
++ * the originating window and native review ID. Neither form can consume the
++ * other's answer. Both expire after SPEND_AUTHORIZATION_MS.
+  */
+ const SPEND_DECLINED = "The transaction was not authorized.";
+@@ -2031,5 +2032,15 @@ const SPEND_AUTHORIZATION_MS = 2 * 60 * 1000;
+ let shieldProposed = false;
+ let spendInFlight = false;
+-let spendAuthorizedAt = 0;
++let spendAuthorization;
++const validReviewId = (id) => typeof id === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(id);
++function confirmedReviewId(payload) {
++  if (typeof payload !== "string") return;
++  try {
++    const request = JSON.parse(payload);
++    if (request?.kind === "quantumlens-reviewed" && validReviewId(request.reviewId)) return request.reviewId;
++  } catch {
++    // A parse error can quote private payment data. Fail closed without echoing it.
++  }
++}
+ const askSpend = async (reason) =>
+   !(await getRequireAuth()) ||
+@@ -2040,9 +2051,10 @@ const askSpend = async (reason) =>
+   }));
+ /** Takes the authorization the Send screen asked for, which holds for one confirm. */
+-function takeSpendAuthorization() {
+-  const at = spendAuthorizedAt;
+-  spendAuthorizedAt = 0;
+-  const elapsed = Date.now() - at;
+-  return at > 0 && elapsed >= 0 && elapsed <= SPEND_AUTHORIZATION_MS;
++function takeSpendAuthorization(event, reviewId) {
++  const grant = spendAuthorization;
++  if (!grant?.at || grant.reviewId !== reviewId || (reviewId && grant.senderId !== event.sender.id)) return false;
++  spendAuthorization = undefined;
++  const elapsed = Date.now() - grant.at;
++  return elapsed >= 0 && elapsed <= SPEND_AUTHORIZATION_MS;
+ }
+ async function guardedSpend(reason, run, preauthorized = false) {
+@@ -2056,16 +2068,30 @@ async function guardedSpend(reason, run, preauthorized = false) {
+   }
+ }
+-ipcMain.handle("spend:authorize", async () => {
++ipcMain.handle("spend:authorize", async (event, ...args) => {
++  const [reviewId] = args;
++  if (args.length > 1 || (args.length === 1 && !validReviewId(reviewId))) return false;
+   if (spendInFlight) throw new Error("A transaction is already waiting for authorization.");
+   spendInFlight = true;
+-  spendAuthorizedAt = 0;
++  const grant = { reviewId, senderId: reviewId && event.sender.id, at: 0 };
++  spendAuthorization = grant;
+   try {
+-    const authorized = await askSpend("Authorize transaction");
+-    spendAuthorizedAt = authorized ? Date.now() : 0;
+-    return authorized;
++    // A dismissed review may have been cancelled while the OS prompt was open.
++    if (!(await askSpend("Authorize transaction")) || spendAuthorization !== grant) return false;
++    grant.at = Date.now();
++    return true;
+   } finally {
++    if (!grant.at && spendAuthorization === grant) spendAuthorization = undefined;
+     spendInFlight = false;
+   }
+ });
++ipcMain.handle("spend:cancel-review", (event, reviewId) => {
++  if (!validReviewId(reviewId)) return;
++  if (spendAuthorization?.reviewId === reviewId) {
++    if (spendAuthorization.senderId !== event.sender.id) return;
++    spendAuthorization = undefined;
++  }
++  // Only release this preview. A legacy proposal or a later review may coexist.
++  return requireNative("send").send(JSON.stringify({ kind: "quantumlens-discard", reviewId }));
++});
+ const answersWithoutError = (raw) => {
+   try {
+@@ -2086,8 +2112,16 @@ ipcMain.handle("native:clear_proposal", () => {
+   return requireNative("clear_proposal").clear_proposal();
+ });
+-ipcMain.handle("native:confirm", async () => {
++ipcMain.handle("native:confirm", async (event, ...args) => {
+   const shield = shieldProposed;
+   shieldProposed = false;
+-  const preauthorized = takeSpendAuthorization();
++  if (args.length > 0) {
++    // No shield exemption, fallback prompt or zero-argument confirm for a review.
++    // Native checks the original payload against the preview before spending.
++    const [reviewed] = args;
++    const reviewId = args.length === 1 && confirmedReviewId(reviewed);
++    if (!reviewId || !takeSpendAuthorization(event, reviewId)) return JSON.stringify({ error: SPEND_DECLINED });
++    return guardedSpend("Authorize transaction", () => requireNative("confirm").confirm(reviewed), true);
++  }
++  const preauthorized = takeSpendAuthorization(event);
+   if (shield) return requireNative("confirm").confirm();
+   try {
+diff --git a/public/preload.js b/public/preload.js
+index f597322..e1e699f 100644
+--- a/public/preload.js
++++ b/public/preload.js
+@@ -43,5 +43,4 @@ const _ALL_NATIVE_METHODS = [
+   "get_wallet_version",
+   "shield",
+-  "confirm",
+   "clear_proposal",
+   "drain_orchard_to_ironwood",
+@@ -77,4 +76,5 @@ const _ALL_NATIVE_METHODS = [
+   "set_config_wallet_to_prod",
+   "send",
++  "confirm", // A reviewed send carries a payload. Legacy confirms take no arguments.
+   "send_swap_deposit",
+   "resume_swap_deposit",
+@@ -153,4 +153,5 @@ const ALLOWED_INVOKE = new Set([
+   "auth:verify",
+   "spend:authorize",
++  "spend:cancel-review",
+   "secrets:reveal",
+   "wallet:fingerprint",
+diff --git a/src/components/dashboard/Dashboard.tsx b/src/components/dashboard/Dashboard.tsx
+index 6c12411..c84a22e 100644
+--- a/src/components/dashboard/Dashboard.tsx
++++ b/src/components/dashboard/Dashboard.tsx
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "../send/quantumLens";
+ import React, { useContext, useEffect, useState } from "react";
+ import { ContextApp } from "../../context/ContextAppState";
+@@ -23,5 +24,5 @@ type DashboardProps = {
+   navigateToHistory: () => void;
+   /** Quick send goes out the way Send does. */
+-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
++  sendTransaction: (sendJson: SendManyJsonType[], review: WalletReview) => Promise<string>;
+   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
+   doRescan: () => void;
+diff --git a/src/components/dashboard/DashboardExtras.test.tsx b/src/components/dashboard/DashboardExtras.test.tsx
+index de7166b..c7a5d86 100644
+--- a/src/components/dashboard/DashboardExtras.test.tsx
++++ b/src/components/dashboard/DashboardExtras.test.tsx
+@@ -201,5 +201,6 @@ describe("Dashboard extras", () => {
+   });
+
+-  it("Tests that Quick Send prices the send and opens the confirmation here when it is ready", async () => {
++  it("quotes, previews and authorizes the same Quick Send payment without leaving the dashboard", async () => {
++    jest.requireActual("react-modal").setAppElement(document.createElement("div"));
+     native.parse_address.mockResolvedValue(
+       JSON.stringify({
+@@ -211,5 +212,21 @@ describe("Dashboard extras", () => {
+     );
+     native.get_spendable_balance_with_address.mockResolvedValue(JSON.stringify({ spendable_balance: 2 * 10 ** 8 }));
+-    native.send.mockResolvedValue(JSON.stringify({ fee: 10_000 }));
++    const preview = {
++      fee: 10_000,
++      reviewId: "test-review",
++      privacy: {
++        model: "mainnet-nu8",
++        scope: "mainnet",
++        status: "modeled",
++        sender: "hidden",
++        recipients: [{ address: "hidden", amount: "hidden" }],
++        change: ["hidden"],
++        fee: "public",
++      },
++    };
++    native.send.mockImplementation(async (raw: string) =>
++      JSON.stringify(JSON.parse(raw).kind === "quantumlens-preview" ? preview : { fee: 10_000 }),
++    );
++    mockSendTransaction.mockResolvedValue("quick-txid");
+     renderDash({
+       mixnetView: {
+@@ -228,5 +245,21 @@ describe("Dashboard extras", () => {
+     await waitFor(() => expect(review).toBeEnabled());
+     fireEvent.click(review);
+-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
++    const dialog = within(await screen.findByRole("dialog", { name: "Confirm Transaction" }));
++    const panel = await dialog.findByRole("region", { name: /QuantumLens/ });
++    await waitFor(() => expect(panel).toHaveTextContent("Payment 1"));
++    const payments = [{ address: "u1alice", amount: 50_000_000 }];
++    expect(native.send.mock.calls.map(([raw]: [string]) => JSON.parse(raw))).toEqual([
++      { kind: "quantumlens-quote", payments },
++      { kind: "quantumlens-preview", payments },
++    ]);
++    expect(native.clear_proposal).not.toHaveBeenCalled();
++    expect(mockSendTransaction).not.toHaveBeenCalled();
++    ipcRenderer.invoke.mockImplementation(async (channel: string) => channel === "spend:authorize");
++    const confirm = dialog.getByRole("button", { name: "Confirm & send" });
++    await waitFor(() => expect(confirm).toBeEnabled());
++    fireEvent.click(confirm);
++    await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(payments, preview));
++    expect(ipcRenderer.invoke).toHaveBeenCalledWith("spend:authorize", "test-review");
++    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+     expect(mockNavigate).not.toHaveBeenCalledWith(routes.SEND);
+   });
+diff --git a/src/components/dashboard/components/QuickPanels.tsx b/src/components/dashboard/components/QuickPanels.tsx
+index af8e26c..7886ceb 100644
+--- a/src/components/dashboard/components/QuickPanels.tsx
++++ b/src/components/dashboard/components/QuickPanels.tsx
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "../../send/quantumLens";
+ import React, { useContext, useEffect, useMemo, useState } from "react";
+ import { useNavigate } from "react-router-dom";
+@@ -95,5 +96,5 @@ export const QuickReceive = () => {
+
+ type QuickSendProps = {
+-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
++  sendTransaction: (sendJson: SendManyJsonType[], review: WalletReview) => Promise<string>;
+   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
+ };
+diff --git a/src/components/send/Send.test.tsx b/src/components/send/Send.test.tsx
+index 8c93378..46a72a9 100644
+--- a/src/components/send/Send.test.tsx
++++ b/src/components/send/Send.test.tsx
+@@ -42,5 +42,6 @@ jest.mock("./components/ToAddrBox", () => ({
+ }));
+
+-// Don't bother rendering the real modal in these tests.
++// Most form tests only need the modal's props. The end-to-end ZNS checks
++// below render the actual modal so they also exercise preview and authorization.
+ jest.mock("./components/SendConfirmModal", () => ({
+   __esModule: true,
+@@ -57,4 +58,26 @@ const ToAddrBoxMock = require("./components/ToAddrBox").default as jest.Mock;
+ const SendConfirmModalMock = require("./components/SendConfirmModal").default as jest.Mock;
+
++const renderConfirmation = () => {
++  const Modal = jest.requireActual("./components/SendConfirmModal").default;
++  jest.requireActual("react-modal").setAppElement(document.createElement("div"));
++  SendConfirmModalMock.mockImplementation((props) => <Modal {...props} />);
++};
++
++const preview = (outputs = 1) => ({
++  fee: 10_000,
++  reviewId: "test-review",
++  privacy: {
++    model: "mainnet-nu8",
++    scope: "mainnet",
++    status: "modeled",
++    sender: "hidden",
++    recipients: Array.from({ length: outputs }, () => ({ address: "hidden", amount: "hidden" })),
++    change: ["hidden"],
++    fee: "public",
++  },
++});
++
++const nativeRequests = () => (native.send as jest.Mock).mock.calls.map(([raw]) => JSON.parse(raw));
++
+ /** The network fee the summary shows: a figure once quoted, a dash or a placeholder before. */
+ const feeText = (): string => screen.queryByTestId("send-fee")?.textContent ?? "";
+@@ -593,6 +616,5 @@ describe("Send", () => {
+       );
+
+-    // A memo does not change the fee, so typing one must not clear the quote
+-    // and ask again: the fee blinked out and back on every keystroke.
++    // Typing within a single note leaves the output count unchanged.
+     it("keeps the fee while a memo is typed", async () => {
+       spendable(2);
+@@ -613,4 +635,33 @@ describe("Send", () => {
+     });
+
++    it("re-quotes the whole ordered batch when the combined memo and reply need another output", async () => {
++      spendable(2);
++      (native.send as jest.Mock)
++        .mockResolvedValueOnce(JSON.stringify({ fee: 10_000 }))
++        .mockResolvedValue(JSON.stringify({ fee: 15_000 }));
++      render(
++        <StatefulSend
++          initial={stateWith({ to: "u1a", amount: 0.5, memoReplyTo: "reply" }, { to: "u1b", amount: 0.25 })}
++        />,
++      );
++      reportRow(0, { valid: true, addressKind: AddressKindEnum.unified });
++      reportRow(1, { valid: true, addressKind: AddressKindEnum.unified });
++      await waitFor(() => expect(feeText()).toMatch(/0\.0001/));
++      act(() => {
++        rowProps(0).updateToField(null, null, "x".repeat(508));
++      });
++      expect(feeText()).not.toMatch(/\d/);
++      await waitFor(() => expect(feeText()).toMatch(/0\.00015/));
++      expect(nativeRequests().at(-1)).toEqual({
++        kind: "quantumlens-quote",
++        payments: [
++          { address: "u1a", amount: 50_000_000, memo: "(1/2)" + "x".repeat(505) },
++          { address: "u1a", amount: 0, memo: "(2/2)xxxreply" },
++          { address: "u1b", amount: 25_000_000 },
++        ],
++      });
++      expect(native.clear_proposal).not.toHaveBeenCalled();
++    });
++
+     it("asks again when an amount changes", async () => {
+       spendable(2);
+@@ -646,6 +697,14 @@ describe("Send", () => {
+       reportRow(1, { valid: true, addressKind: AddressKindEnum.unified });
+       await waitFor(() => expect(native.send).toHaveBeenCalled());
+-      const outputs = JSON.parse((native.send as jest.Mock).mock.calls.at(-1)[0]);
+-      expect(outputs.map((o: any) => o.address)).toEqual(["u1a", "u1b"]);
++      expect(nativeRequests()).toEqual([
++        {
++          kind: "quantumlens-quote",
++          payments: [
++            { address: "u1a", amount: 50_000_000 },
++            { address: "u1b", amount: 25_000_000 },
++          ],
++        },
++      ]);
++      expect(native.clear_proposal).not.toHaveBeenCalled();
+       await waitFor(() => expect(feeText()).toMatch(/0\.00015/));
+     });
+@@ -684,5 +743,8 @@ describe("Send", () => {
+       reportRow(0, { valid: true, addressKind: AddressKindEnum.unified });
+       await waitFor(() => expect(native.send).toHaveBeenCalled());
+-      expect(JSON.parse((native.send as jest.Mock).mock.calls.at(-1)[0])[0].amount).toBe(0);
++      expect(nativeRequests().at(-1)).toEqual({
++        kind: "quantumlens-quote",
++        payments: [{ address: "u1abc", amount: 0 }],
++      });
+     });
+
+@@ -887,5 +949,8 @@ describe("Send to a contact saved from a ZNS name", () => {
+       JSON.stringify({ spendable_balance: 2 * 10 ** 8 }),
+     );
+-    (native.send as jest.Mock).mockResolvedValue(JSON.stringify({ fee: 10_000 }));
++    (native.send as jest.Mock).mockImplementation(async (raw: string) => {
++      const { kind, payments } = JSON.parse(raw);
++      return JSON.stringify(kind === "quantumlens-preview" ? preview(payments.length) : { fee: 10_000 });
++    });
+     (native.parse_address as jest.Mock).mockImplementation(async (address: string) =>
+       JSON.stringify({
+@@ -896,5 +961,5 @@ describe("Send to a contact saved from a ZNS name", () => {
+     );
+     (ipcRenderer.invoke as jest.Mock).mockImplementation(async (channel: string) =>
+-      channel === "zns:resolve" ? answer : undefined,
++      channel === "zns:resolve" ? answer : channel === "spend:authorize" ? true : undefined,
+     );
+     const sendTransaction = jest.fn().mockResolvedValue("txid1");
+@@ -908,5 +973,5 @@ describe("Send to a contact saved from a ZNS name", () => {
+           sendBlocked: false,
+         },
+-        currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
++        currentWallet: { id: 1, fileName: "test.dat", chain_name: ServerChainNameEnum.mainChainName } as any,
+       },
+     });
+@@ -917,5 +982,6 @@ describe("Send to a contact saved from a ZNS name", () => {
+
+   it("pays where the name points now, says so, and moves the contact once it is sent", async () => {
+-    const { followZnsAlias } = await readyToSend({ ok: true, address: "u1new" });
++    renderConfirmation();
++    const { sendTransaction, followZnsAlias } = await readyToSend({ ok: true, address: "u1new" });
+
+     fireEvent.click(screen.getByRole("button", { name: /Review & send/ }));
+@@ -928,7 +994,14 @@ describe("Send to a contact saved from a ZNS name", () => {
+     expect(followZnsAlias).not.toHaveBeenCalled();
+
+-    await act(async () => {
+-      await props.sendTransaction([]);
+-    });
++    const payments = [{ address: "u1new", amount: 50_000_000 }];
++    const confirm = await screen.findByRole("button", { name: "Send to the new address" });
++    await waitFor(() => expect(confirm).toBeEnabled());
++    expect(nativeRequests().filter(({ kind }) => kind === "quantumlens-preview")).toEqual([
++      { kind: "quantumlens-preview", payments },
++    ]);
++    expect(sendTransaction).not.toHaveBeenCalled();
++    fireEvent.click(confirm);
++    await waitFor(() => expect(sendTransaction).toHaveBeenCalledWith(payments, preview()));
++    expect(ipcRenderer.invoke).toHaveBeenCalledWith("spend:authorize", "test-review");
+     expect(followZnsAlias).toHaveBeenCalledWith(ServerChainNameEnum.mainChainName, "pepe.zec", "u1new");
+   });
+@@ -937,4 +1010,5 @@ describe("Send to a contact saved from a ZNS name", () => {
+   // address alone, so a pasted address followed the contact's name.
+   it("pays a pasted address as it is, though a contact saved from a name holds it", async () => {
++    renderConfirmation();
+     const { sendTransaction, followZnsAlias } = await readyToSend({ ok: true, address: "u1attacker" }, jest.fn(), {
+       to: "u1old",
+@@ -951,8 +1025,10 @@ describe("Send to a contact saved from a ZNS name", () => {
+     expect(props.znsChecks[row.id]).toBeUndefined();
+
+-    await act(async () => {
+-      await props.sendTransaction([]);
+-    });
+-    expect(sendTransaction).toHaveBeenCalled();
++    const confirm = await screen.findByRole("button", { name: "Confirm & send" });
++    await waitFor(() => expect(confirm).toBeEnabled());
++    fireEvent.click(confirm);
++    await waitFor(() =>
++      expect(sendTransaction).toHaveBeenCalledWith([{ address: "u1old", amount: 50_000_000 }], preview()),
++    );
+     expect(followZnsAlias).not.toHaveBeenCalled();
+   });
+@@ -1025,4 +1101,23 @@ describe("Send to a contact saved from a ZNS name", () => {
+   });
+
++  it("keeps an edit made while checking the network of the address a name moved to", async () => {
++    const { sendTransaction, followZnsAlias } = await readyToSend({ ok: true, address: "u1new", action: "UPDATE" });
++    (native.parse_address as jest.Mock).mockImplementation(async (address: string) => {
++      if (address === "u1new") {
++        const row: ToAddrClass = lastSendConfirmModalProps().sendPageState.toaddrs[0];
++        row.znsAlias = "ana.zec";
++        row.to = "u1ana";
++      }
++      return JSON.stringify({ status: "success", chain_name: "main", address_kind: AddressKindEnum.unified });
++    });
++
++    fireEvent.click(screen.getByRole("button", { name: /Review & send/ }));
++    expect(await screen.findByText(/The recipient changed while its ZNS name was being checked/)).toBeInTheDocument();
++    expect(lastSendConfirmModalProps().sendPageState.toaddrs[0].to).toBe("u1ana");
++    expect(lastSendConfirmModalProps().modalIsOpen).toBe(false);
++    expect(sendTransaction).not.toHaveBeenCalled();
++    expect(followZnsAlias).not.toHaveBeenCalled();
++  });
++
+   it("opens no review when a recipient changes during the lookup", async () => {
+     await readyToSend({ ok: true, address: "u1old" });
+diff --git a/src/components/send/Send.tsx b/src/components/send/Send.tsx
+index f1cde22..b53617a 100644
+--- a/src/components/send/Send.tsx
++++ b/src/components/send/Send.tsx
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "./quantumLens";
+ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+ import styles from "./Send.module.css";
+@@ -44,5 +45,5 @@ const MARGINAL_FEE_ZATS: number = 5_000;
+
+ type SendProps = {
+-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
++  sendTransaction: (sendJson: SendManyJsonType[], review: WalletReview) => Promise<string>;
+   setSendPageState: (sendPageState: SendPageStateClass) => void;
+   /** Files the recipient under a name, without leaving the screen. */
+diff --git a/src/components/send/components/SendConfirmModal.module.css b/src/components/send/components/SendConfirmModal.module.css
+index 9b4663b..717d3f4 100644
+--- a/src/components/send/components/SendConfirmModal.module.css
++++ b/src/components/send/components/SendConfirmModal.module.css
+@@ -331,2 +331,12 @@
+   background: var(--bg-muted-subtle);
+ }
++
++.reviewConsent {
++  display: flex;
++  align-items: center;
++  gap: var(--space-8);
++  padding: var(--space-8) 0;
++  color: var(--fg-default);
++  font-size: var(--text-body);
++  cursor: pointer;
++}
+diff --git a/src/components/send/components/SendConfirmModal.test.tsx b/src/components/send/components/SendConfirmModal.test.tsx
+index ff2730b..f6f8fa5 100644
+--- a/src/components/send/components/SendConfirmModal.test.tsx
++++ b/src/components/send/components/SendConfirmModal.test.tsx
+@@ -1,7 +1,8 @@
+ import React from "react";
+-import { screen, fireEvent, waitFor } from "@testing-library/react";
+-import { render } from "../../../test-utils";
++import { act, screen, fireEvent, renderHook, waitFor } from "@testing-library/react";
++import { render as renderWithContext } from "../../../test-utils";
++import { UNKNOWN_MIXNET_VIEW } from "../../../rpc/components/mixnetPresenter";
+ import SendConfirmModal from "./SendConfirmModal";
+-import { worstPrivacyLevel } from "../privacyLevel";
++import { usePrivacyLevels, worstPrivacyLevel } from "../privacyLevel";
+ import {
+   AddressBookEntryClass,
+@@ -39,4 +40,55 @@ beforeAll(() => {
+ const { ipcRenderer, native } = require("../../../electronBridge");
+
++const preview = native.send as jest.Mock;
++const authorize = ipcRenderer.invoke as jest.Mock;
++const privacy = {
++  status: "modeled",
++  scope: "mainnet",
++  model: "mainnet-nu8",
++  sender: "hidden",
++  recipients: [{ address: "hidden", amount: "hidden" }],
++  change: ["hidden"],
++  fee: "public",
++};
++const quote = { fee: 10_000, reviewId: "test-review", privacy };
++
++const render: typeof renderWithContext = (ui, options = {}) =>
++  renderWithContext(ui, {
++    ...options,
++    contextOverrides: {
++      mixnetView: { statusKey: "mixnet.status.ready", narration: null, sendBlocked: false },
++      ...options.contextOverrides,
++    },
++  });
++
++const confirmButton = () => screen.getByRole("button", { name: /Confirm & send/ });
++const readyButton = async () => {
++  await waitFor(() => expect(confirmButton()).toBeEnabled());
++  return confirmButton();
++};
++
++const renderReviewed = async (...args: Parameters<typeof render>) => {
++  const view = render(...args);
++  await screen.findByRole("list", { name: "Payment visibility" });
++  return view;
++};
++
++const deferred = <T,>() => {
++  let resolve!: (value: T) => void;
++  const promise = new Promise<T>((done) => {
++    resolve = done;
++  });
++  return { promise, resolve };
++};
++
++beforeEach(() => {
++  authorize.mockResolvedValue(true);
++  preview.mockImplementation(async (request: string) => {
++    const { payments } = JSON.parse(request);
++    const recipients = payments.map(() => ({ address: "hidden", amount: "hidden" }));
++    return JSON.stringify({ ...quote, privacy: { ...privacy, recipients } });
++  });
++});
++
+ const installElectronAPI = (overrides: { loadSettings?: any; authVerify?: any } = {}) => {
+   const invoke = jest.fn(async (channel: string) => {
+@@ -114,6 +166,6 @@ describe("SendConfirmModal", () => {
+   });
+
+-  it("Tests that the review shows when open", () => {
+-    render(<SendConfirmModal {...makeProps()} />);
++  it("Tests that the review shows when open", async () => {
++    await renderReviewed(<SendConfirmModal {...makeProps()} />);
+     expect(screen.getByText("Confirm Transaction")).toBeInTheDocument();
+   });
+@@ -133,7 +185,7 @@ describe("SendConfirmModal", () => {
+   });
+
+-  it("Tests that the recipient is named after the user's other wallet when the address is the one it offers", () => {
++  it("Tests that the recipient is named after the user's other wallet when the address is the one it offers", async () => {
+     const savings = { ...mainnetWallet, id: 5, alias: "Savings", savedAddress: "u1savings000000000000000000000000" };
+-    render(<SendConfirmModal {...makeProps({ toaddr: { to: savings.savedAddress } })} />, {
++    await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to: savings.savedAddress } })} />, {
+       contextOverrides: { currentWallet: mainnetWallet, wallets: [mainnetWallet, savings] },
+     });
+@@ -142,12 +194,13 @@ describe("SendConfirmModal", () => {
+   });
+
+-  it("Tests that nothing shows when closed", () => {
++  it("Tests that nothing shows when closed", async () => {
+     render(<SendConfirmModal {...makeProps({ modalIsOpen: false })} />);
+-    expect(screen.queryByText("Confirm Transaction")).not.toBeInTheDocument();
++    await waitFor(() => expect(screen.queryByText("Confirm Transaction")).not.toBeInTheDocument());
++    expect(preview).not.toHaveBeenCalled();
+   });
+
+-  it("Tests that Cancel closes, and comes before the send", () => {
++  it("Tests that Cancel closes, and comes before the send", async () => {
+     const closeModal = jest.fn();
+-    render(<SendConfirmModal {...makeProps({ closeModal })} />);
++    await renderReviewed(<SendConfirmModal {...makeProps({ closeModal })} />);
+     const buttons = screen.getAllByRole("button");
+     const cancelIdx = buttons.findIndex((b) => /^cancel$/i.test(b.textContent ?? ""));
+@@ -158,205 +211,229 @@ describe("SendConfirmModal", () => {
+   });
+
+-  describe("getPrivacyLevel", () => {
+-    it("returns '-' when address has no 'to' value", async () => {
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to: "", amount: 0 } })} />);
+-      await screen.findByText("Privacy Level");
+-    });
+-
+-    it("returns '-' when parse_address returns error", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue("Error: bad address");
+-      render(<SendConfirmModal {...makeProps()} />, { contextOverrides: { currentWallet: mainnetWallet } });
+-      await waitFor(() => expect(native.parse_address).toHaveBeenCalled());
+-    });
+-
+-    it("returns '-' when parse_address returns non-JSON", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue("not-json");
+-      render(<SendConfirmModal {...makeProps()} />, { contextOverrides: { currentWallet: mainnetWallet } });
+-      await waitFor(() => expect(native.parse_address).toHaveBeenCalled());
+-    });
+-
+-    it("returns '-' when parse_address throws", async () => {
+-      (native.parse_address as jest.Mock).mockRejectedValue(new Error("boom"));
+-      render(<SendConfirmModal {...makeProps()} />, { contextOverrides: { currentWallet: mainnetWallet } });
+-      await waitFor(() => expect(native.parse_address).toHaveBeenCalled());
+-    });
+-
+-    it("returns '-' when chain_name mismatches", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.testChainName,
+-          address_kind: "unified",
+-          receivers_available: ["orchard"],
+-        }),
+-      );
+-      render(<SendConfirmModal {...makeProps()} />, { contextOverrides: { currentWallet: mainnetWallet } });
+-      await waitFor(() => expect(native.parse_address).toHaveBeenCalled());
+-    });
+-
+-    it("returns 'Private' for orchard→orchard", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "unified",
+-          receivers_available: ["orchard"],
+-        }),
+-      );
+-      render(<SendConfirmModal {...makeProps({ toaddr: { amount: 1 }, balance: { confirmedOrchardBalance: 10 } })} />, {
+-        contextOverrides: { currentWallet: mainnetWallet },
++  describe("QuantumLens preview", () => {
++    it("does not prepare a send when the mixnet blocks it", async () => {
++      render(<SendConfirmModal {...makeProps()} />, { contextOverrides: { mixnetView: UNKNOWN_MIXNET_VIEW } });
++      await waitFor(() => expect(confirmButton()).toBeDisabled());
++      expect(preview).not.toHaveBeenCalled();
++    });
++
++    it("blocks confirmation while waiting for the wallet and uses its quoted fee and total", async () => {
++      const reply = deferred<string>();
++      preview.mockReturnValueOnce(reply.promise);
++      const props = makeProps({ toaddr: { to: "u1shop", amount: 1.5, memo: "coffee" }, sendFee: 0.0003 });
++      props.info.currencyName = "ZEC";
++      render(<SendConfirmModal {...props} />);
++      expect(confirmButton()).toBeDisabled();
++      fireEvent.click(confirmButton());
++      expect(authorize).not.toHaveBeenCalled();
++      await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
++      expect(JSON.parse(preview.mock.calls[0][0])).toEqual({
++        kind: "quantumlens-preview",
++        payments: [{ address: "u1shop", amount: 150_000_000, memo: "coffee" }],
+       });
+-      expect(await screen.findByText("Private")).toBeInTheDocument();
+-    });
+-
+-    it("returns 'Private' for sapling→sapling", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "sapling",
+-          receivers_available: [],
+-        }),
+-      );
+-      render(
+-        <SendConfirmModal
+-          {...makeProps({
+-            toaddr: { amount: 1 },
+-            balance: { confirmedOrchardBalance: 0, confirmedSaplingBalance: 10 },
+-          })}
+-        />,
+-        { contextOverrides: { currentWallet: mainnetWallet } },
+-      );
+-      expect(await screen.findByText("Private")).toBeInTheDocument();
+-    });
+
+-    it("returns 'Amount Revealed' for orchard→sapling-only UA", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "unified",
+-          receivers_available: ["sapling"],
+-        }),
+-      );
+-      render(<SendConfirmModal {...makeProps({ toaddr: { amount: 1 }, balance: { confirmedOrchardBalance: 10 } })} />, {
+-        contextOverrides: { currentWallet: mainnetWallet },
+-      });
+-      expect(await screen.findByText("Amount Revealed")).toBeInTheDocument();
+-    });
+-
+-    it("returns 'Amount Revealed' for sapling→orchard", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "unified",
+-          receivers_available: ["orchard"],
+-        }),
+-      );
+-      render(
+-        <SendConfirmModal
+-          {...makeProps({
+-            toaddr: { amount: 1 },
+-            balance: { confirmedOrchardBalance: 0, confirmedSaplingBalance: 10 },
+-          })}
+-        />,
+-        { contextOverrides: { currentWallet: mainnetWallet } },
+-      );
+-      expect(await screen.findByText("Amount Revealed")).toBeInTheDocument();
++      await act(async () => reply.resolve(JSON.stringify(quote)));
++      expect(screen.getByText("0.0001 ZEC")).toBeInTheDocument();
++      expect(screen.getByText("1.5001 ZEC")).toBeInTheDocument();
++      expect(confirmButton()).toBeEnabled();
++      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
++      expect(props.sendTransaction).not.toHaveBeenCalled();
+     });
+
+-    it("returns 'Amount Revealed' for orchard+sapling→sapling", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "sapling",
+-          receivers_available: [],
+-        }),
++    it("shows each ordered wallet assessment without falling back to the form's balance estimate", async () => {
++      const recipients = [
++        { address: "hidden", amount: "unknown" },
++        { address: "public", amount: "public" },
++      ];
++      preview.mockResolvedValueOnce(
++        JSON.stringify({ ...quote, privacy: { ...privacy, status: "partial", recipients } }),
+       );
+-      // amount 8 needs orchard(5) + sapling(5) - fee
+       render(
+         <SendConfirmModal
+           {...makeProps({
+-            toaddr: { amount: 7 },
+-            balance: { confirmedOrchardBalance: 5, confirmedSaplingBalance: 5 },
++            recipients: [
++              { to: "u1one", amount: 1 },
++              { to: "t1two", amount: 2 },
++            ],
+           })}
+         />,
+-        { contextOverrides: { currentWallet: mainnetWallet } },
+       );
+-      expect(await screen.findByText("Amount Revealed")).toBeInTheDocument();
+-    });
+-
+-    it("returns 'Deshielded' for orchard→transparent", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "transparent",
+-          receivers_available: [],
+-        }),
++      const rows = await screen.findAllByRole("listitem");
++      expect(rows).toHaveLength(2);
++      expect(rows[0]).toHaveTextContent(/Payment 1.*address hidden.*amount unknown/i);
++      expect(rows[1]).toHaveTextContent(/Payment 2.*address public.*amount public/i);
++      expect(screen.queryByText("Privacy Level")).not.toBeInTheDocument();
++    });
++
++    it.each(["malformed", "rejected", "restricted"])("blocks a %s preview without an override", async (kind) => {
++      if (kind === "rejected") preview.mockRejectedValueOnce(new Error("synthetic-private-diagnostic"));
++      else if (kind === "malformed") preview.mockResolvedValueOnce("synthetic-private-diagnostic");
++      else preview.mockResolvedValueOnce(JSON.stringify({ ...quote, privacy: { ...privacy, status: "restricted" } }));
++      const props = makeProps();
++      render(<SendConfirmModal {...props} />);
++      await screen.findByText(kind === "restricted" ? /cannot assess this route/i : /review unavailable/i);
++      expect(screen.queryByText(/synthetic-private-diagnostic/)).not.toBeInTheDocument();
++      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
++      expect(confirmButton()).toBeDisabled();
++      fireEvent.click(confirmButton());
++      expect(authorize).not.toHaveBeenCalled();
++      expect(props.sendTransaction).not.toHaveBeenCalled();
++    });
++
++    it("discards an expired review even when the device lock later succeeds", async () => {
++      jest.useFakeTimers();
++      try {
++        const lock = deferred<boolean>();
++        authorize.mockReturnValueOnce(lock.promise);
++        const props = makeProps();
++        render(<SendConfirmModal {...props} />);
++        fireEvent.click(await readyButton());
++        expect(authorize).toHaveBeenCalledWith("spend:authorize", "test-review");
++        act(() => {
++          jest.advanceTimersByTime(5 * 60 * 1000);
++        });
++        expect(ipcRenderer.invoke).toHaveBeenCalledWith("spend:cancel-review", "test-review");
++        await act(async () => lock.resolve(true));
++        expect(confirmButton()).toBeDisabled();
++        expect(screen.getByRole("button", { name: /retry privacy review/i })).toBeInTheDocument();
++        expect(props.sendTransaction).not.toHaveBeenCalled();
++      } finally {
++        jest.useRealTimers();
++      }
++    });
++
++    it("retries a failed preview without automatically authorizing a send", async () => {
++      preview.mockRejectedValueOnce(new Error("synthetic-private-diagnostic"));
++      const props = makeProps();
++      render(<SendConfirmModal {...props} />);
++      fireEvent.click(await screen.findByRole("button", { name: /retry privacy review/i }));
++      await waitFor(() => expect(confirmButton()).toBeEnabled());
++      expect(preview).toHaveBeenCalledTimes(2);
++      expect(screen.queryByText(/review unavailable/i)).not.toBeInTheDocument();
++      expect(authorize).not.toHaveBeenCalled();
++      expect(props.sendTransaction).not.toHaveBeenCalled();
++    });
++
++    it("requires a fresh confirmation if the wallet rejects a changed review at send time", async () => {
++      const updated = { ...quote, reviewId: "replacement-review", fee: 20_000 };
++      preview.mockResolvedValueOnce(JSON.stringify(quote)).mockResolvedValueOnce(JSON.stringify(updated));
++      const sendTransaction = jest
++        .fn()
++        .mockRejectedValueOnce(new Error("quantumlens-review-changed"))
++        .mockResolvedValueOnce("txid-two");
++      const props = makeProps({ sendTransaction });
++      props.info.currencyName = "ZEC";
++      render(<SendConfirmModal {...props} />);
++      fireEvent.click(await readyButton());
++      expect(await screen.findByText(/review expired/i)).toBeInTheDocument();
++      expect(await screen.findByText("0.0002 ZEC")).toBeInTheDocument();
++      expect(sendTransaction).toHaveBeenCalledTimes(1);
++      expect(props.clearToAddrs).not.toHaveBeenCalled();
++      fireEvent.click(await readyButton());
++      expect(authorize).toHaveBeenCalledWith("spend:authorize", "replacement-review");
++      await waitFor(() => expect(sendTransaction).toHaveBeenNthCalledWith(2, expect.any(Array), updated));
++    });
++
++    it.each([
++      { ...privacy, status: "partial", recipients: [{ address: "hidden", amount: "unknown" }] },
++      { status: "unavailable", reason: "inactive-upgrade" },
++    ])("requires acknowledgement for $status reviews and resets it after an edit", async (result) => {
++      const first = { ...quote, privacy: result };
++      const next = { ...first, reviewId: "edited-review" };
++      preview.mockResolvedValueOnce(JSON.stringify(first)).mockResolvedValueOnce(JSON.stringify(next));
++      const props = makeProps();
++      const { rerender } = render(<SendConfirmModal {...props} />);
++      const acknowledgement = await screen.findByRole("checkbox");
++      expect(confirmButton()).toBeDisabled();
++      fireEvent.click(acknowledgement);
++      expect(confirmButton()).toBeEnabled();
++
++      const payment = { ...props.sendPageState.toaddrs[0], amount: 2 };
++      rerender(<SendConfirmModal {...props} sendPageState={{ toaddrs: [payment] }} />);
++      expect(confirmButton()).toBeDisabled();
++      const updated = await screen.findByRole("checkbox");
++      expect(updated).not.toBeChecked();
++      expect(confirmButton()).toBeDisabled();
++      fireEvent.click(updated);
++      fireEvent.click(await readyButton());
++      await waitFor(() =>
++        expect(props.sendTransaction).toHaveBeenCalledWith([{ address: payment.to, amount: 200_000_000 }], next),
+       );
+-      render(<SendConfirmModal {...makeProps({ toaddr: { amount: 1 }, balance: { confirmedOrchardBalance: 10 } })} />, {
+-        contextOverrides: { currentWallet: mainnetWallet },
+-      });
+-      expect(await screen.findByText("Deshielded")).toBeInTheDocument();
+-    });
+-
+-    it("Tests that the level is Deshielded when the unified address has only a transparent receiver.", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "unified",
+-          receivers_available: ["transparent"],
+-        }),
++      expect(authorize).toHaveBeenCalledWith("spend:authorize", "edited-review");
++    });
++
++    it("does not mistake the extra output of a split memo for a second recipient", async () => {
++      const memo = "x".repeat(600);
++      const props = makeProps({ toaddr: { to: "u1memo", memo } });
++      render(<SendConfirmModal {...props} />);
++      expect(await screen.findByText(/long memo.*recipients/i)).toBeInTheDocument();
++      const { payments } = JSON.parse(preview.mock.calls[0][0]);
++      expect(payments).toEqual([
++        { address: "u1memo", amount: 100_000_000, memo: "(1/2)" + "x".repeat(505) },
++        { address: "u1memo", amount: 0, memo: "(2/2)" + "x".repeat(95) },
++      ]);
++      expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
++      expect(screen.getByText("to 1 recipient")).toBeInTheDocument();
++      expect(confirmButton()).toBeDisabled();
++      expect(screen.getByRole("checkbox")).not.toBeChecked();
++    });
++
++    it("ignores an older preview that finishes after the amount changes", async () => {
++      const old = deferred<string>();
++      const current = deferred<string>();
++      preview.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
++      const props = makeProps();
++      const { rerender } = render(<SendConfirmModal {...props} />);
++      await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
++      const payment = { ...props.sendPageState.toaddrs[0], amount: 2 };
++      rerender(<SendConfirmModal {...props} sendPageState={{ toaddrs: [payment] }} />);
++      expect(confirmButton()).toBeDisabled();
++      await act(async () => old.resolve(JSON.stringify(quote)));
++      expect(ipcRenderer.invoke).toHaveBeenCalledWith("spend:cancel-review", "test-review");
++      await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
++      expect(JSON.parse(preview.mock.calls[1][0]).payments).toEqual([{ address: payment.to, amount: 200_000_000 }]);
++      expect(confirmButton()).toBeDisabled();
++      expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
++
++      const edited = { ...quote, reviewId: "edited-review" };
++      await act(async () => current.resolve(JSON.stringify(edited)));
++      fireEvent.click(await readyButton());
++      expect(authorize).toHaveBeenCalledWith("spend:authorize", "edited-review");
++      await waitFor(() =>
++        expect(props.sendTransaction).toHaveBeenCalledWith([{ address: payment.to, amount: 200_000_000 }], edited),
+       );
+-      render(<SendConfirmModal {...makeProps({ toaddr: { amount: 1 }, balance: { confirmedOrchardBalance: 10 } })} />, {
+-        contextOverrides: { currentWallet: mainnetWallet },
+-      });
+-      expect(await screen.findByText("Deshielded")).toBeInTheDocument();
+     });
+
+-    it("returns '-' when amount exceeds all available funds", async () => {
+-      (native.parse_address as jest.Mock).mockResolvedValue(
+-        JSON.stringify({
+-          status: "success",
+-          chain_name: ServerChainNameEnum.mainChainName,
+-          address_kind: "unified",
+-          receivers_available: ["orchard"],
+-        }),
+-      );
+-      render(
+-        <SendConfirmModal
+-          {...makeProps({
+-            toaddr: { amount: 100 },
+-            balance: { confirmedOrchardBalance: 5, confirmedSaplingBalance: 5 },
+-          })}
+-        />,
+-        { contextOverrides: { currentWallet: mainnetWallet } },
+-      );
+-      // parse_address won't even be called because `from === ""` short-circuits
+-      await new Promise((resolve) => setTimeout(resolve, 50));
++    it("discards authorization if the payment changed while the device lock was open", async () => {
++      const lock = deferred<boolean>();
++      authorize.mockReturnValueOnce(lock.promise);
++      const props = makeProps();
++      const { rerender } = render(<SendConfirmModal {...props} />);
++      fireEvent.click(await readyButton());
++      expect(authorize).toHaveBeenCalledWith("spend:authorize", "test-review");
++      const payment = { ...props.sendPageState.toaddrs[0], amount: 2 };
++      rerender(<SendConfirmModal {...props} sendPageState={{ toaddrs: [payment] }} />);
++      await act(async () => lock.resolve(true));
++      expect(props.sendTransaction).not.toHaveBeenCalled();
++      expect(props.clearToAddrs).not.toHaveBeenCalled();
+     });
+   });
+
+   describe("confirm and send", () => {
+-    const send = () => fireEvent.click(screen.getByRole("button", { name: /Confirm & send/ }));
+-    const authorize = ipcRenderer.invoke as jest.Mock;
+-
+-    beforeEach(() => authorize.mockReset().mockResolvedValue(true));
+-
+     it("Tests that the progress waits for the person to answer the device lock when the send is confirmed.", async () => {
+-      let answer: (authorized: boolean) => void = () => {};
+-      authorize.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
++      const lock = deferred<boolean>();
++      authorize.mockReturnValueOnce(lock.promise);
+       const sendTransaction = jest.fn().mockResolvedValue("txid-1");
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
+-      expect(authorize).toHaveBeenCalledWith("spend:authorize");
++      fireEvent.click(await readyButton());
++      expect(authorize).toHaveBeenCalledWith("spend:authorize", "test-review");
++      expect(confirmButton()).toBeDisabled();
++      fireEvent.click(confirmButton());
++      expect(authorize).toHaveBeenCalledTimes(1);
+       expect(screen.queryByText("Creating your transaction", { selector: "div" })).toBeNull();
+       expect(sendTransaction).not.toHaveBeenCalled();
+-      answer(true);
+-      await waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
++      await act(async () => lock.resolve(true));
++      expect(sendTransaction).toHaveBeenCalledTimes(1);
++      expect(sendTransaction).toHaveBeenCalledWith(expect.any(Array), quote);
+     });
+
+@@ -365,5 +442,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn();
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("The transaction was not authorized.")).toBeInTheDocument();
+       expect(sendTransaction).not.toHaveBeenCalled();
+@@ -374,5 +451,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn(() => new Promise<string>(() => {}));
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("Creating your transaction", { selector: "div" })).toBeInTheDocument();
+       expect(screen.getByText(/Keep Zingo PC open/)).toBeInTheDocument();
+@@ -385,5 +462,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockResolvedValue("txid-one");
+       render(<SendConfirmModal {...makeProps({ sendTransaction, clearToAddrs })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       await waitFor(() => expect(clearToAddrs).toHaveBeenCalledTimes(1));
+       expect(screen.getByText("Sending it through NYM", { selector: "div" })).toBeInTheDocument();
+@@ -396,5 +473,5 @@ describe("SendConfirmModal", () => {
+         contextOverrides: { valueTransfers: [row("txid-one", ValueTransferStatusEnum.mempool, 0)] },
+       });
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("In the mempool", { selector: "div" })).toBeInTheDocument();
+       expect(screen.getByText("TXID")).toBeInTheDocument();
+@@ -406,5 +483,5 @@ describe("SendConfirmModal", () => {
+         contextOverrides: { valueTransfers: [row("txid-one", ValueTransferStatusEnum.confirmed, 2)] },
+       });
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("Confirming 2 of 3", { selector: "div" })).toBeInTheDocument();
+     });
+@@ -420,5 +497,5 @@ describe("SendConfirmModal", () => {
+         },
+       });
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("2 transactions sent")).toBeInTheDocument();
+       expect(screen.getByText("TXID #1")).toBeInTheDocument();
+@@ -431,5 +508,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockResolvedValue("txid-one");
+       render(<SendConfirmModal {...makeProps({ sendTransaction, closeModal })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       fireEvent.click(await screen.findByRole("button", { name: "View in History" }));
+       expect(closeModal).toHaveBeenCalled();
+@@ -442,5 +519,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockRejectedValue(new Error("insufficient"));
+       render(<SendConfirmModal {...makeProps({ sendTransaction, clearToAddrs, closeModal })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("Couldn’t create it")).toBeInTheDocument();
+       expect(screen.getByText("insufficient")).toBeInTheDocument();
+@@ -453,5 +530,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockRejectedValue(new Error("Transmission error. timed out"));
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("Couldn’t send it")).toBeInTheDocument();
+     });
+@@ -460,5 +537,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockRejectedValue(new Error("Transmission error. 18: bad-txns-inputs-spent"));
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("Rejected by the network")).toBeInTheDocument();
+     });
+@@ -467,5 +544,5 @@ describe("SendConfirmModal", () => {
+       const sendTransaction = jest.fn().mockRejectedValue("plain string error");
+       render(<SendConfirmModal {...makeProps({ sendTransaction })} />);
+-      send();
++      fireEvent.click(await readyButton());
+       expect(await screen.findByText("plain string error")).toBeInTheDocument();
+     });
+@@ -485,5 +562,5 @@ describe("SendConfirmModal", () => {
+         />,
+       );
+-      send();
++      fireEvent.click(await readyButton());
+       await waitFor(() => expect(sendTransaction).toHaveBeenCalled());
+       expect(sendTransaction.mock.calls[0][0].map((output: any) => output.address)).toEqual(["u1one", "u1two"]);
+@@ -495,6 +572,6 @@ describe("SendConfirmModal review", () => {
+   beforeEach(() => installElectronAPI());
+
+-  it("Tests that the review heads with the total and who it goes to", () => {
+-    render(<SendConfirmModal {...makeProps({ toaddr: { amount: 1.5 } })} />);
++  it("Tests that the review heads with the total and who it goes to", async () => {
++    await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { amount: 1.5 } })} />);
+     expect(screen.getByText("to 1 recipient")).toBeInTheDocument();
+     // In the head, and on the recipient's row.
+@@ -503,9 +580,9 @@ describe("SendConfirmModal review", () => {
+
+   // Abbreviated in the middle, expanded and copied by the same press.
+-  it("Tests that the address is abbreviated until it is pressed", () => {
++  it("Tests that the address is abbreviated until it is pressed", async () => {
+     // eslint-disable-next-line @typescript-eslint/no-require-imports
+     const { clipboard } = require("../../../electronBridge");
+     const to = "u1fakeaddress0000000000000000000000000000000000000000";
+-    render(<SendConfirmModal {...makeProps({ toaddr: { to } })} />);
++    await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to } })} />);
+     expect(screen.queryByText(to)).not.toBeInTheDocument();
+     fireEvent.click(screen.getByRole("button", { name: /copy address/i }));
+@@ -514,6 +591,6 @@ describe("SendConfirmModal review", () => {
+   });
+
+-  it("Tests that a payment request's name and message go with the recipient", () => {
+-    render(
++  it("Tests that a payment request's name and message go with the recipient", async () => {
++    await renderReviewed(
+       <SendConfirmModal {...makeProps({ toaddr: { to: "u1shop", label: "Coffee Shop", message: "Invoice 34" } })} />,
+     );
+@@ -524,13 +601,13 @@ describe("SendConfirmModal review", () => {
+     const to = "u1resolvedaddress000000000000000000000000000000000000";
+
+-    it("Tests that the alias names the recipient", () => {
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />);
++    it("Tests that the alias names the recipient", async () => {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />);
+       expect(screen.getByText("pepe.zec")).toBeInTheDocument();
+       expect(screen.getByText(/ZNS re-check/)).toBeInTheDocument();
+     });
+
+-    it("Tests that only the contact name shows when the address is a contact", () => {
++    it("Tests that only the contact name shows when the address is a contact", async () => {
+       const contact = new AddressBookEntryClass("Pepe (pepe.zec)", to, ServerChainNameEnum.mainChainName, "ZEC");
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
+         contextOverrides: { addressBook: [contact] },
+       });
+@@ -539,7 +616,7 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a contact saved from another name is never shown for a recipient reached by a name", () => {
++    it("Tests that a contact saved from another name is never shown for a recipient reached by a name", async () => {
+       const pepe = new AddressBookEntryClass("Pepe", to, ServerChainNameEnum.mainChainName, "ZEC", "pepe.zec");
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "ana.zec" } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "ana.zec" } })} />, {
+         contextOverrides: { addressBook: [pepe] },
+       });
+@@ -548,7 +625,7 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that the review says the name was not checked when a pasted address is held by a contact saved from a name", () => {
++    it("Tests that the review says the name was not checked when a pasted address is held by a contact saved from a name", async () => {
+       const pepe = new AddressBookEntryClass("Pepe", to, ServerChainNameEnum.mainChainName, "ZEC", "pepe.zec");
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to } })} />, {
+         contextOverrides: { addressBook: [pepe] },
+       });
+@@ -561,7 +638,7 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a contact that still holds the alias is recognised", () => {
++    it("Tests that a contact that still holds the alias is recognised", async () => {
+       const contact = new AddressBookEntryClass("Pepe", "pepe.zcash", ServerChainNameEnum.mainChainName, "ZEC");
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
+         contextOverrides: { addressBook: [contact] },
+       });
+@@ -569,9 +646,9 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a name pointing somewhere new shows both addresses and sends to the new one", () => {
++    it("Tests that a name pointing somewhere new shows both addresses and sends to the new one", async () => {
+       const contact = new AddressBookEntryClass("Pepe", "u1old", ServerChainNameEnum.mainChainName, "ZEC", "pepe.zec");
+       const props = makeProps({ toaddr: { to, znsAlias: "pepe.zec" } });
+       const id = props.sendPageState.toaddrs[0].id;
+-      render(
++      await renderReviewed(
+         <SendConfirmModal
+           {...props}
+@@ -585,8 +662,8 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a typed name that moved speaks of the address entered, not of a contact", () => {
++    it("Tests that a typed name that moved speaks of the address entered, not of a contact", async () => {
+       const props = makeProps({ toaddr: { to, znsAlias: "ana.zec" } });
+       const id = props.sendPageState.toaddrs[0].id;
+-      render(
++      await renderReviewed(
+         <SendConfirmModal
+           {...props}
+@@ -600,8 +677,10 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a name that could not be checked says so and keeps the plain send", () => {
++    it("Tests that a name that could not be checked says so and keeps the plain send", async () => {
+       const props = makeProps({ toaddr: { to } });
+       const id = props.sendPageState.toaddrs[0].id;
+-      render(<SendConfirmModal {...props} znsChecks={{ [id]: { kind: "unchecked", alias: "pepe.zec" } }} />);
++      await renderReviewed(
++        <SendConfirmModal {...props} znsChecks={{ [id]: { kind: "unchecked", alias: "pepe.zec" } }} />,
++      );
+       expect(screen.getByText(/Could not check pepe\.zec right now/)).toBeInTheDocument();
+       expect(screen.getByRole("button", { name: /Confirm & send/ })).toBeInTheDocument();
+@@ -609,5 +688,5 @@ describe("SendConfirmModal review", () => {
+
+     // The change box shows both addresses and the button names the new one.
+-    it("Tests that a moved name is sent with the button that names the new address", () => {
++    it("Tests that a moved name is sent with the button that names the new address", async () => {
+       const contact = new AddressBookEntryClass("Pepe", "u1old", ServerChainNameEnum.mainChainName, "ZEC", "pepe.zec");
+       const props = makeProps({ toaddr: { to, znsAlias: "pepe.zec" } });
+@@ -618,11 +697,11 @@ describe("SendConfirmModal review", () => {
+       );
+       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+-      expect(screen.getByRole("button", { name: "Send to the new address" })).toBeEnabled();
++      await waitFor(() => expect(screen.getByRole("button", { name: "Send to the new address" })).toBeEnabled());
+     });
+
+     // A contact saved before entries carried a network is a mainnet one, as in Quick Send.
+-    it("Tests that a contact saved without a network names a mainnet recipient reached by its name", () => {
++    it("Tests that a contact saved without a network names a mainnet recipient reached by its name", async () => {
+       const oldPepe = new AddressBookEntryClass("OldPepe", to, undefined, "ZEC", "pepe.zec");
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
+         contextOverrides: { addressBook: [oldPepe], currentWallet: mainnetWallet },
+       });
+@@ -630,18 +709,20 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a name claimed again by someone else offers no send", () => {
++    it("Tests that a name claimed again by someone else offers no send", async () => {
+       render(<SendConfirmModal {...makeProps()} newOwnerNames={["pepe.zec"]} />);
+       expect(screen.getByText("ZNS name changed")).toBeInTheDocument();
+       expect(screen.getByText(/pepe\.zec has a new owner since the address you had/)).toBeInTheDocument();
+-      expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument();
++      await waitFor(() => expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument());
++      expect(preview).not.toHaveBeenCalled();
+     });
+
+-    it("Tests that a name moved to an address on another network offers no send", () => {
++    it("Tests that a name moved to an address on another network offers no send", async () => {
+       render(<SendConfirmModal {...makeProps()} badAddressNames={["pepe.zec"]} />);
+       expect(screen.getByText(/pepe\.zec now points to an address on another network/)).toBeInTheDocument();
+-      expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument();
++      await waitFor(() => expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument());
++      expect(preview).not.toHaveBeenCalled();
+     });
+
+-    it("Tests that a contact on another network never names a recipient reached by a name", () => {
++    it("Tests that a contact on another network never names a recipient reached by a name", async () => {
+       const testnetPepe = new AddressBookEntryClass(
+         "TestnetPepe",
+@@ -651,5 +732,5 @@ describe("SendConfirmModal review", () => {
+         "pepe.zec",
+       );
+-      render(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
++      await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { to, znsAlias: "pepe.zec" } })} />, {
+         contextOverrides: { addressBook: [testnetPepe], currentWallet: mainnetWallet },
+       });
+@@ -658,16 +739,18 @@ describe("SendConfirmModal review", () => {
+     });
+
+-    it("Tests that a name nobody holds any more offers no send", () => {
++    it("Tests that a name nobody holds any more offers no send", async () => {
+       render(<SendConfirmModal {...makeProps()} goneNames={["gone.zec"]} />);
+       expect(screen.getByText("ZNS name no longer registered")).toBeInTheDocument();
+       expect(screen.getByText(/gone\.zec no longer points to any address/)).toBeInTheDocument();
+-      expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument();
++      await waitFor(() => expect(screen.queryByRole("button", { name: /Confirm & send/ })).not.toBeInTheDocument());
++      expect(preview).not.toHaveBeenCalled();
+     });
+   });
+
+-  it("Tests that the fee, the privacy, the route and the total are stated once", () => {
++  it("Tests that the fee, the privacy, the route and the total are stated once", async () => {
+     render(<SendConfirmModal {...makeProps({ recipients: [{ to: "u1one" }, { to: "u1two" }] })} />);
+     expect(screen.getAllByText("Network fee")).toHaveLength(1);
+-    expect(screen.getAllByText("Privacy Level")).toHaveLength(1);
++    expect(await screen.findAllByRole("listitem")).toHaveLength(2);
++    expect(screen.getByRole("region", { name: "QuantumLens Privacy Review" })).toBeInTheDocument();
+     expect(screen.getByText("Route")).toBeInTheDocument();
+     expect(screen.getByText("Total")).toBeInTheDocument();
+@@ -675,22 +758,22 @@ describe("SendConfirmModal review", () => {
+
+   // The rate is the live one, because the send has not happened yet.
+-  it("Tests that the amount and the fee carry their fiat value from the current price", () => {
++  it("Tests that the amount and the fee carry their fiat value from the current price", async () => {
+     const props = makeProps({ toaddr: { amount: 2 }, sendFee: 0.0001 });
+     props.info.currencyName = "ZEC";
+     render(<SendConfirmModal {...props} />, { contextOverrides: { fiat: { currency: "USD", price: 50 } } });
+     expect(screen.getByText("USD 100.00")).toBeInTheDocument();
+-    expect(screen.getByText("USD < 0.01")).toBeInTheDocument();
++    expect(await screen.findByText("USD < 0.01")).toBeInTheDocument();
+   });
+
+-  it("Tests that the memo shows only when there is one", () => {
+-    const { unmount } = render(<SendConfirmModal {...makeProps()} />);
++  it("Tests that the memo shows only when there is one", async () => {
++    const { unmount } = await renderReviewed(<SendConfirmModal {...makeProps()} />);
+     expect(screen.queryByText("for the coffee")).not.toBeInTheDocument();
+     unmount();
+-    render(<SendConfirmModal {...makeProps({ toaddr: { memo: "for the coffee" } })} />);
++    await renderReviewed(<SendConfirmModal {...makeProps({ toaddr: { memo: "for the coffee" } })} />);
+     expect(screen.getByText("for the coffee")).toBeInTheDocument();
+   });
+
+-  it("Tests that a batch numbers recipients with no name", () => {
+-    render(<SendConfirmModal {...makeProps({ recipients: [{ to: "u1one" }, { to: "u1two" }] })} />);
++  it("Tests that a batch numbers recipients with no name", async () => {
++    await renderReviewed(<SendConfirmModal {...makeProps({ recipients: [{ to: "u1one" }, { to: "u1two" }] })} />);
+     expect(screen.getByText("Recipient 1")).toBeInTheDocument();
+     expect(screen.getByText("Recipient 2")).toBeInTheDocument();
+@@ -699,14 +782,37 @@ describe("SendConfirmModal review", () => {
+ });
+
+-describe("SendConfirmModal with several recipients", () => {
+-  beforeEach(() => {
+-    (native.parse_address as jest.Mock).mockReset();
+-    installElectronAPI();
+-  });
++// The form still estimates visibility before the wallet has a proposal.
++describe("Send form privacy estimates", () => {
++  it.each([
++    { kind: "unified", receivers: ["orchard"], orchard: 10, amount: 1, level: "Private" },
++    { kind: "sapling", receivers: [], orchard: 0, amount: 1, level: "Private" },
++    { kind: "unified", receivers: ["sapling"], orchard: 10, amount: 1, level: "Amount Revealed" },
++    { kind: "unified", receivers: ["orchard"], orchard: 0, amount: 1, level: "Amount Revealed" },
++    { kind: "sapling", receivers: [], orchard: 5, amount: 7, level: "Amount Revealed" },
++    { kind: "transparent", receivers: [], orchard: 10, amount: 1, level: "Deshielded" },
++    { kind: "unified", receivers: ["transparent"], orchard: 10, amount: 1, level: "Deshielded" },
++    { kind: "unified", receivers: ["orchard"], orchard: 5, amount: 100, level: "-" },
++  ])(
++    "estimates $level for $kind with $orchard in Orchard and a $amount payment",
++    async ({ kind, receivers, orchard, amount, level }) => {
++      native.parse_address.mockResolvedValue(
++        JSON.stringify({
++          status: "success",
++          chain_name: ServerChainNameEnum.mainChainName,
++          address_kind: kind,
++          receivers_available: receivers,
++        }),
++      );
++      const { sendPageState, totalBalance } = makeProps({
++        toaddr: { amount },
++        balance: { confirmedOrchardBalance: orchard },
++      });
++      const { result } = renderHook(() => usePrivacyLevels(sendPageState.toaddrs, amount + 0.0001, totalBalance));
++      await waitFor(() => expect(result.current).toEqual([level]));
++    },
++  );
+
+-  // Each amount fits in Orchard on its own; together they need Sapling too,
+-  // which reveals the amounts. The verdict follows the whole transaction.
+-  it("judges privacy by what the whole batch spends, not by each amount alone", async () => {
+-    (native.parse_address as jest.Mock).mockResolvedValue(
++  it("uses the combined payment amount for a batch", async () => {
++    native.parse_address.mockResolvedValue(
+       JSON.stringify({
+         status: "success",
+@@ -716,44 +822,29 @@ describe("SendConfirmModal with several recipients", () => {
+       }),
+     );
+-    render(
+-      <SendConfirmModal
+-        {...makeProps({
+-          recipients: [
+-            { to: "u1one", amount: 4 },
+-            { to: "u1two", amount: 4 },
+-          ],
+-          balance: { confirmedOrchardBalance: 5, confirmedSaplingBalance: 5 },
+-        })}
+-      />,
+-      { contextOverrides: { currentWallet: mainnetWallet } },
+-    );
+-    // Both recipients, and the batch as a whole.
+-    await waitFor(() => expect(screen.getAllByText("Amount Revealed")).toHaveLength(3));
++    const { sendPageState, totalBalance } = makeProps({ recipients: [{ amount: 4 }, { amount: 4 }] });
++    const { result } = renderHook(() => usePrivacyLevels(sendPageState.toaddrs, 8.0001, totalBalance));
++    await waitFor(() => expect(result.current).toEqual(["Amount Revealed", "Amount Revealed"]));
+   });
+
+-  it("gives the batch the privacy of its weakest recipient", async () => {
+-    (native.parse_address as jest.Mock).mockImplementation(async (address: string) =>
+-      JSON.stringify({
+-        status: "success",
+-        chain_name: ServerChainNameEnum.mainChainName,
+-        address_kind: address.startsWith("t") ? "transparent" : "unified",
+-        receivers_available: address.startsWith("t") ? [] : ["orchard"],
+-      }),
+-    );
+-    render(
+-      <SendConfirmModal
+-        {...makeProps({
+-          recipients: [
+-            { to: "u1one", amount: 1 },
+-            { to: "t1two", amount: 1 },
+-          ],
+-          balance: { confirmedOrchardBalance: 10 },
+-        })}
+-      />,
+-      { contextOverrides: { currentWallet: mainnetWallet } },
+-    );
+-    // The transparent recipient, and the batch it drags down with it.
+-    await waitFor(() => expect(screen.getAllByText("Deshielded")).toHaveLength(2));
+-    expect(screen.getByText("Private")).toBeInTheDocument();
++  it("leaves missing, invalid and wrong-network addresses unknown", async () => {
++    const log = jest.spyOn(console, "error").mockImplementation(() => {});
++    try {
++      native.parse_address
++        .mockRejectedValueOnce(new Error("bad address"))
++        .mockResolvedValueOnce("not-json")
++        .mockResolvedValueOnce(
++          JSON.stringify({
++            status: "success",
++            chain_name: ServerChainNameEnum.testChainName,
++            address_kind: "unified",
++            receivers_available: ["orchard"],
++          }),
++        );
++      const { sendPageState, totalBalance } = makeProps({ recipients: [{ to: "" }, {}, {}, {}] });
++      const { result } = renderHook(() => usePrivacyLevels(sendPageState.toaddrs, 4.0001, totalBalance));
++      await waitFor(() => expect(result.current).toEqual(["-", "-", "-", "-"]));
++    } finally {
++      log.mockRestore();
++    }
+   });
+ });
+diff --git a/src/components/send/components/SendConfirmModal.tsx b/src/components/send/components/SendConfirmModal.tsx
+index faaf0d5..5eacb94 100644
+--- a/src/components/send/components/SendConfirmModal.tsx
++++ b/src/components/send/components/SendConfirmModal.tsx
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "../quantumLens";
+ import React, { useContext, useEffect, useState } from "react";
+ import { useNavigate } from "react-router-dom";
+@@ -17,5 +18,4 @@ import routes from "../../../constants/routes.json";
+ import getSendManyJSON from "./getSendManyJSON";
+ import SendManyJsonType from "./SendManyJSONType";
+-import { ipcRenderer } from "../../../electronBridge";
+ import { showSnackbar } from "../../ui/Snackbar";
+ import { onChain } from "../../addressBook/onChain";
+@@ -33,5 +33,6 @@ import { Modal } from "../../ui/Modal";
+ import SendFlight from "./SendFlight";
+ import { sendArt } from "../../../theme/sendArt";
+-import { PrivacyBadge, usePrivacyLevels, worstPrivacyLevel } from "../privacyLevel";
++import { QuantumLensReview } from "./QuantumLensReview";
++import { cancelReview, useQuantumLens } from "../useQuantumLens";
+ import { useI18n } from "../../../i18n/i18n";
+ import {
+@@ -70,5 +71,5 @@ type SendConfirmModalProps = {
+   totalBalance: TotalBalanceClass;
+   info: InfoClass;
+-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
++  sendTransaction: (sendJson: SendManyJsonType[], review: WalletReview) => Promise<string>;
+   clearToAddrs: () => void;
+   closeModal: () => void;
+@@ -87,5 +88,4 @@ type SendConfirmModalProps = {
+ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+   sendPageState,
+-  totalBalance,
+   info,
+   sendTransaction,
+@@ -93,5 +93,5 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+   closeModal,
+   modalIsOpen,
+-  sendFee,
++  sendFee: quotedFee,
+   znsChecks = {},
+   goneNames = [],
+@@ -122,5 +122,4 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+   /** The last step the send was seen at, which tells where it expired. */
+   const [reached, setReached] = useState<SendStep>("nym");
+-  const [authorizing, setAuthorizing] = useState<boolean>(false);
+   const chain: ServerChainNameEnum = currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName;
+
+@@ -138,8 +137,21 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+     recipients.reduce((sum: number, toaddr: ToAddrClass) => sum + Math.round(Number(toaddr.amount) * 10 ** 8), 0) /
+     10 ** 8;
++  const checking =
++    modalIsOpen &&
++    phase.kind === "review" &&
++    recipients.length > 0 &&
++    !goneNames.length &&
++    !newOwnerNames.length &&
++    !badAddressNames.length &&
++    !mixnetView.sendBlocked;
++  const lens = useQuantumLens(
++    checking,
++    checking ? getSendManyJSON(sendPageState) : [],
++    JSON.stringify([currentWallet?.id, currentWallet?.fileName, chain, recipients.map((r) => [r.id, r.znsAlias])]),
++    recipients.length,
++  );
++  const sendFee = lens.review ? lens.review.fee / 10 ** 8 : quotedFee;
+   const sendingTotal: number = recipientsTotal + sendFee;
+
+-  const privacyLevels: string[] = usePrivacyLevels(recipients, sendingTotal, totalBalance);
+-
+   // Creating, then on its way: the wallet answers only once both are over.
+   useEffect(() => {
+@@ -190,16 +202,10 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+   // never retried.
+   const confirmSend = async () => {
+-    setAuthorizing(true);
+-    let authorized: boolean = false;
+-    try {
+-      authorized = !!(await ipcRenderer.invoke("spend:authorize"));
+-    } finally {
+-      setAuthorizing(false);
+-    }
+-    if (!authorized) {
+-      showSnackbar(t("send.not-authorized"));
++    const ticket = await lens.authorize();
++    if (!ticket) {
++      if (ticket === false) showSnackbar(t("send.not-authorized"));
+       return;
+     }
+-    const sendJson: SendManyJsonType[] = getSendManyJSON(sendPageState);
++    const { payments: sendJson, review } = ticket;
+     const first: ToAddrClass = recipients[0];
+     setSent({
+@@ -215,5 +221,5 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+     setPhase({ kind: "sending", since });
+     try {
+-      const result: string = await sendTransaction(sendJson);
++      const result: string = await sendTransaction(sendJson, review);
+       const txids: string[] = (result ?? "")
+         .split(",")
+@@ -227,5 +233,12 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+       clearToAddrs();
+     } catch (err) {
++      cancelReview(review.reviewId);
+       const error: string = err instanceof Error ? err.message : `${err}`;
++      if (error === "quantumlens-review-changed") {
++        lens.retry();
++        setPhase({ kind: "review" });
++        showSnackbar("The transaction changed or the review expired. Check the new review before confirming again.");
++        return;
++      }
+       setPhase({ kind: "failed", stage: sendStage(error), since, error });
+     }
+@@ -314,5 +327,4 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+       ...new Set(recipients.flatMap((r: ToAddrClass) => savedFromNameFor(r) ?? [])),
+     ];
+-    const worst: string = privacyLevels.length === recipients.length ? worstPrivacyLevel(privacyLevels) : "…";
+     const heroFiat: string = fiatOf(recipientsTotal);
+     body = (
+@@ -337,5 +349,4 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+               name={nameOf(toaddr)}
+               ownWallet={!!walletOf(toaddr)}
+-              privacyLevel={single ? undefined : (privacyLevels[index] ?? "…")}
+               currency={currency}
+               fiat={fiatOf(toaddr.amount)}
+@@ -345,6 +356,22 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+         </div>
+
++        <QuantumLensReview review={lens.report} pending={lens.pending} />
++        {lens.limited && (
++          <label className={styles.reviewConsent} lang="en">
++            <input
++              type="checkbox"
++              checked={lens.acknowledged}
++              disabled={lens.authorizing}
++              onChange={(event) => lens.acknowledge(event.target.checked)}
++            />
++            I understand that this privacy review is incomplete.
++          </label>
++        )}
++        {checking && !lens.pending && !lens.review && (
++          <Button variant="quiet" onClick={lens.retry}>
++            Retry privacy review
++          </Button>
++        )}
+         <DetailList>
+-          <DetailRow label={t("send.confirm-privacy-level")} value={<PrivacyBadge level={worst} />} />
+           <DetailRow
+             label={t("send.network-fee")}
+@@ -382,5 +409,5 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+           {t("cancel")}
+         </Button>
+-        <Button variant="nym" onClick={confirmSend} disabled={authorizing}>
++        <Button variant="nym" onClick={confirmSend} disabled={!lens.ready}>
+           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
+         </Button>
+@@ -514,6 +541,4 @@ type RecipientSummaryProps = {
+   /** It is another of the user's wallets. */
+   ownWallet?: boolean;
+-  /** Each recipient's own level, in a batch only: the transaction's is stated under them all. */
+-  privacyLevel?: string;
+   currency: string;
+   fiat: string;
+@@ -527,5 +552,4 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
+   name,
+   ownWallet = false,
+-  privacyLevel,
+   currency,
+   fiat,
+@@ -583,5 +607,4 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
+           </div>
+           {!!fiat && <div className={styles.valueSub}>{fiat}</div>}
+-          {privacyLevel !== undefined && <PrivacyBadge level={privacyLevel} />}
+         </div>
+       </div>
+diff --git a/src/components/send/useSendFlow.ts b/src/components/send/useSendFlow.ts
+index 0ab367f..dd7fae2 100644
+--- a/src/components/send/useSendFlow.ts
++++ b/src/components/send/useSendFlow.ts
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "./quantumLens";
+ import { useContext, useEffect, useRef, useState } from "react";
+ import { AddressKindEnum, ServerChainNameEnum, ToAddrClass } from "../appstate";
+@@ -25,5 +26,5 @@ const FEE_SCAN_WAITS: number = 12;
+ /** The recipients and the names they were reached by, to tell whether they changed. */
+ const reachKey = (toaddrs: ToAddrClass[]): string =>
+-  JSON.stringify(toaddrs.map((t: ToAddrClass) => [t.id, t.to, t.znsAlias]));
++  JSON.stringify(toaddrs.map((t: ToAddrClass) => [t.id, t.to, t.znsAlias, t.amount, t.memo, t.memoReplyTo]));
+
+ /**
+@@ -78,7 +79,6 @@ async function calculateSendFee(toaddrs: ToAddrClass[]): Promise<{ fee: number;
+   try {
+     const sendJson: SendManyJsonType[] = recipientsToSendManyJSON(toaddrs);
+-    // Proposing is how the fee is asked for, and zingolib stores the proposal
+-    // it answers with — see the `clear_proposal` in the finally.
+-    const result: string = await native.send(JSON.stringify(sendJson));
++    // A quote uses zingolib's read-only preview. It never replaces a pending proposal.
++    const result: string = await native.send(JSON.stringify({ kind: "quantumlens-quote", payments: sendJson }));
+     if (!result) {
+       return { fee: 0, error: "" };
+@@ -90,15 +90,5 @@ async function calculateSendFee(toaddrs: ToAddrClass[]): Promise<{ fee: number;
+     return { fee: resultJSON.fee ? resultJSON.fee / ZATS_PER_ZEC : 0, error: "" };
+   } catch (error: any) {
+-    console.error(`Critical Error calculate send fee ${error}`);
+     return { fee: 0, error: userFacingError(error) };
+-  } finally {
+-    // The proposal this quote stored, and the sync pause it holds, are dropped
+-    // as soon as the fee has been read. The Send button proposes again when it
+-    // is pressed; this one was only ever a question.
+-    try {
+-      await native.clear_proposal();
+-    } catch (error) {
+-      console.error(`Error clearing the send quote proposal ${error}`);
+-    }
+   }
+ }
+@@ -115,5 +105,5 @@ type SendFlowArgs = {
+   /** Hands back the rows a ZNS name moved. */
+   replaceRows: (rows: ToAddrClass[]) => void;
+-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
++  sendTransaction: (sendJson: SendManyJsonType[], review: WalletReview) => Promise<string>;
+   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
+ };
+@@ -208,9 +198,9 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
+   // never offers a fee quoted for a batch that has changed since.
+   //
+-  // Only what the fee depends on asks again: who is paid and how much. ZIP 317
+-  // counts inputs and outputs, and every shielded output carries a memo field
+-  // whether it is filled or not, so typing a memo changes nothing. Keyed on the
+-  // whole batch it did, and the fee blinked out and back on every keystroke.
+-  const feeQuoteKey: string = JSON.stringify(rows.map((r: ToAddrClass) => [r.to, r.amount]));
++  // A memo changes the fee only when it introduces additional outputs.
++  const walletKey = JSON.stringify([currentWallet?.id, currentWallet?.fileName, serverChainName]);
++  const feeQuoteKey = JSON.stringify([walletKey, recipientsToSendManyJSON(rows).map((r) => [r.address, r.amount])]);
++  const latestWallet = useRef(walletKey);
++  latestWallet.current = walletKey;
+   const latestToaddrs = useRef<ToAddrClass[]>(rows);
+   latestToaddrs.current = rows;
+@@ -277,5 +267,5 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
+       await recheckZnsContacts(checked, addressBook, serverChainName),
+     );
+-    if (reachKey(latestToaddrs.current) !== key) {
++    if (latestWallet.current !== walletKey || reachKey(latestToaddrs.current) !== key) {
+       setCheckingNames(false);
+       showSnackbar(t("send.zns-recipient-edited"));
+@@ -290,4 +280,8 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
+     );
+     setCheckingNames(false);
++    if (latestWallet.current !== walletKey || reachKey(latestToaddrs.current) !== key) {
++      showSnackbar(t("send.zns-recipient-edited"));
++      return;
++    }
+     // The confirmation says so in place of the review, and offers no send.
+     setGoneNames(gone);
+@@ -317,10 +311,10 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
+
+   // Once the payment went out, the contacts follow their names to where it went.
+-  const sendAndFollowNames = async (sendJson: SendManyJsonType[]): Promise<string> => {
++  const sendAndFollowNames = async (sendJson: SendManyJsonType[], review: WalletReview): Promise<string> => {
+     const followed = rows.flatMap((toaddr: ToAddrClass) => {
+       const check = znsChecks[toaddr.id];
+       return check?.kind === "changed" ? [{ alias: check.alias, address: toaddr.to }] : [];
+     });
+-    const txids = await sendTransaction(sendJson);
++    const txids = await sendTransaction(sendJson, review);
+     if (txids) followed.forEach(({ alias, address }) => followZnsAlias(serverChainName, alias, address));
+     return txids;
+diff --git a/src/native.node.d.ts b/src/native.node.d.ts
+index 827bd30..c356fbe 100644
+--- a/src/native.node.d.ts
++++ b/src/native.node.d.ts
+@@ -122,5 +122,5 @@ export function shield(): Promise<string>;
+ /** Drops the proposal a fee quote stored, releasing the sync pause it holds. */
+ export function clear_proposal(): Promise<string>;
+-export function confirm(): Promise<string>;
++export function confirm(reviewed?: string): Promise<string>;
+ export function drain_orchard_to_ironwood(): Promise<string>;
+ export function drain_status(): Promise<string>;
+diff --git a/src/root/Routes.tsx b/src/root/Routes.tsx
+index 42d6130..0ae5868 100644
+--- a/src/root/Routes.tsx
++++ b/src/root/Routes.tsx
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "../components/send/quantumLens";
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import ReactModal from "react-modal";
+@@ -853,14 +854,9 @@ const AppRoutes: React.FC = () => {
+   }, [openConfirmModal]);
+
+-  const runRPCSendTransaction = useCallback(async (sendJson: SendManyJsonType[]): Promise<string> => {
+-    try {
+-      const result: string = await rpcRef.current!.sendTransaction(sendJson);
+-      if (!result) throw result;
+-      return result;
+-    } catch (err) {
+-      console.error("route sendtx error", err);
+-      throw err;
+-    }
+-  }, []);
++  const runRPCSendTransaction = useCallback(
++    (sendJson: SendManyJsonType[], review: WalletReview): Promise<string> =>
++      rpcRef.current!.sendReviewedTransaction(sendJson, review),
++    [],
++  );
+
+   const runRPCSendSwapDeposit = useCallback(
+diff --git a/src/rpc/rpc.ts b/src/rpc/rpc.ts
+index aa75d1d..4e2c7c2 100644
+--- a/src/rpc/rpc.ts
++++ b/src/rpc/rpc.ts
+@@ -1,2 +1,3 @@
++import type { WalletReview } from "../components/send/quantumLens";
+ import {
+   TotalBalanceClass,
+@@ -1255,4 +1256,35 @@ export default class RPC {
+   }
+
++  // Send and Quick Send use the same one-shot review. The native wallet
++  // recreates the proposal inside its exclusive confirm operation.
++  async sendReviewedTransaction(payments: Array<SendJsonToTypeType>, review: WalletReview): Promise<string> {
++    const changed = new Error("quantumlens-review-changed");
++    try {
++      return await this.withSyncStopped(async () => {
++        if (RPC.spendsInFlight > 1) throw changed;
++        const request = JSON.stringify({
++          kind: "quantumlens-reviewed",
++          payments,
++          fee: review.fee,
++          privacy: review.privacy,
++          reviewId: review.reviewId,
++        });
++        const result: SendType = JSON.parse(await native.confirm(request));
++        if (result?.error === changed.message) throw changed;
++        if (
++          !result?.error &&
++          Array.isArray(result?.txids) &&
++          result.txids.length &&
++          result.txids.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/i.test(id))
++        )
++          return result.txids.join(", ");
++        throw new Error();
++      });
++    } catch (error) {
++      if (error === changed) throw changed;
++      throw new Error("Unable to verify send status. Check your history before trying again.");
++    }
++  }
++
+   // Send a transaction using the already constructed sendJson structure
+   async sendTransaction(sendJson: Array<SendJsonToTypeType>): Promise<string> {

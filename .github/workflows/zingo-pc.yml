@@ -1,0 +1,67 @@
+name: Zingo PC privacy review
+on:
+  push:
+    paths:
+      - "integrations/zingo-pc/**"
+      - "integrations/zingo/*.rs"
+      - "crates/quantum-core/**"
+      - ".github/workflows/zingo-pc.yml"
+  pull_request:
+    paths:
+      - "integrations/zingo-pc/**"
+      - "integrations/zingo/*.rs"
+      - "crates/quantum-core/**"
+      - ".github/workflows/zingo-pc.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      GENERATE_SOURCEMAP: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+      - name: Prepare an isolated checkout
+        run: |
+          node --test integrations/zingo-pc/prepare.test.mjs
+          node integrations/zingo-pc/prepare.mjs "$RUNNER_TEMP/desktop"
+          cd "$RUNNER_TEMP/desktop"
+          node --test scripts/quantumlens-ipc.test.js
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit yarn@1.22.22
+          node "$RUNNER_TEMP/tools/node_modules/yarn/bin/yarn.js" install --ignore-scripts --frozen-lockfile --non-interactive
+          cp src/swap/swapKitSecrets.copy.ts src/swap/swapKitSecrets.ts
+          node node_modules/typescript/bin/tsc --noEmit
+      - name: Test offline proposals and build the native module
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+          cd "$RUNNER_TEMP/desktop/native"
+          rustfmt --edition 2021 --check --config skip_children=true src/quantumlens_pc*.rs
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --frozen --lib --features zingolib/runtime-sapling-params,quantumlens-fixtures quantumlens -- --test-threads=1
+          cargo build --frozen --features zingolib/runtime-sapling-params
+          cp target/debug/libzingolib_native.so ../src/native.node
+      - name: Exercise Send, Quick Send and the Electron bridge
+        run: |
+          cd "$RUNNER_TEMP/desktop"
+          node scripts/test.js --watchAll=false --runInBand --silent --runTestsByPath \
+            src/components/send/Send.test.tsx src/components/dashboard/DashboardExtras.test.tsx \
+            src/components/send/components/{SendConfirmModal,QuantumLensReview}.test.tsx \
+            src/components/send/quantumLens.test.ts src/rpc/quantumLensSend.test.ts \
+            src/rpc/nativeIpc.test.ts src/utils/ipcSender.test.js
+          node scripts/stage-ses.js
+          node --max-old-space-size=6144 scripts/build.js
+          cmp src/native.node build/native.node
+          git diff --exit-code -- lavamoat/webpack/policy.json

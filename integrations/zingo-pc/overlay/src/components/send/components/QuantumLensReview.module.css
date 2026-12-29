@@ -1,0 +1,80 @@
+.panel {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--bottom-sheet-border);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.header,
+.transaction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+}
+
+.header {
+  margin-bottom: var(--space-4);
+}
+
+.header h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--fg-default);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-bold);
+}
+
+.payments {
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.payments li {
+  display: grid;
+  grid-template-columns: 0.75fr 1fr 1fr;
+  column-gap: var(--space-8);
+  padding: var(--space-4) 0;
+  color: var(--fg-default);
+}
+
+.transaction {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-6);
+}
+
+.payments[tabindex],
+.transaction[tabindex] {
+  max-height: calc(4 * (var(--leading-xs) + 2 * var(--space-4)));
+  overflow-y: auto;
+  padding-right: var(--space-8);
+}
+
+.panel strong {
+  font-weight: var(--weight-semibold);
+}
+
+.field {
+  color: var(--fg-muted);
+}
+
+.hidden {
+  color: var(--fg-default);
+}
+
+.public {
+  color: var(--fg-transparent);
+}
+
+.warning,
+.inferable,
+.unknown {
+  color: var(--fg-warning);
+}

@@ -10,6 +10,7 @@
       "!!.agents",
       "!!.taste-skill",
       "!!**/generated",
+      "!!integrations/zingo-pc/overlay",
       "!apps/web/next-env.d.ts"
     ]
   },

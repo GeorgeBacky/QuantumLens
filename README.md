@@ -102,6 +102,8 @@ The readiness page includes manual questions, a dated public wallet compatibilit
 
 ## SDK
 
+The [Zingo PC integration](integrations/zingo-pc/README.md) adds QuantumLens Privacy Review to the shared Send and Quick Send confirmation screen. The native wallet checks the exact proposal again after authorization. This private prototype has been tested with synthetic funds offline. It has not been submitted to Zingo or released to users.
+
 The [Zingo CLI integration](integrations/zingo/README.md) runs the native Rust SDK on the proposal a local wallet selects for `send`. The trial uses an opt-in build of pinned upstream code and synthetic offline funds. The patch is local to this project. The website continues to use the same Rust engine through WebAssembly with no connection to a wallet.
 
 The [wallet ordering demo](http://127.0.0.1:3000/developers/#wallet-order) uses `createWalletPreview()` to match each recipient to its row even if the wallet lists payments in a different order. Run `pnpm demo:wallet-preview` after building, or see the [wallet integration guide](packages/core/README.md#match-payments-to-wallet-rows). Only synthetic examples are included. Keep payment indices local to a draft. The reviewer receives pool categories in display order and an abort signal. A new edit or account reset cancels pending work. The adapter must stop its worker on abort.
