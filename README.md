@@ -112,6 +112,8 @@ The wallet must verify the same payment intent, recipients and amounts, check fe
 
 The [Zingo PC integration](integrations/zingo-pc/README.md) adds a review to **Send** and **Quick Send**. The wallet returns a fee, assessment and temporary review ID. After authorization, native code rebuilds and compares the full plan under the wallet lock before calling Zingo’s existing send routine. A changed input or target height can require a fresh review even when the fee stays the same.
 
+An eligible transparent payment also offers **Compare a Unified Address**. Zingo previews a second proposal for the same amount using the full address supplied by the user. The Rust SDK compares on-chain visibility locally. The wallet displays both fees and leaves the original payment unchanged. See the [two unsigned regtest comparisons](integrations/zingo-pc/regtest/comparisons.json).
+
 The [Zingo CLI integration](integrations/zingo/README.md) adds the report to an opt-in `send` proposal. Both prototypes use [the same adapter](integrations/zingo/quantumlens.rs) in separate, pinned checkouts. These are private trials with no upstream endorsement. Use only synthetic data or isolated regtest rewards.
 
 The [Windows x64 replay](integrations/zingo-pc/windows/README.md) displays recorded reports without signing. The separate [regtest runner](integrations/zingo-pc/regtest/SIGNING.md) exercises native signing, mined confirmations, a fresh recipient scan and overlapping shield quotes on two local chains. See the [technical review](integrations/zingo-pc/REVIEW.md) and [external audit scope](integrations/zingo-pc/AUDIT.md) for evidence and outstanding checks.

@@ -6,7 +6,7 @@ The Windows x64 process runs the PC wallet's Rust tests. It uses `prepare_review
 
 ## What counts as a pass
 
-The runner first checks each chain's genesis, branch, tip, zero peers, loopback listeners and empty mempool. It requires the six unsigned proposals to match [the recorded fixtures](results.json) before starting a signing test. It then runs each network on a fresh wallet funded by the 110 mined rewards.
+The runner first checks each chain's genesis, branch, tip, zero peers, loopback listeners and empty mempool. It requires the [six unsigned reviews](results.json) and [two comparisons](comparisons.json) to match the recorded fixtures before starting a signing test. It then runs each network on a fresh wallet funded by the 110 mined rewards. The comparison itself never signs or submits either option.
 
 | Height | Operation | NU6.3 fee in zat | NU8 fee in zat |
 | --- | --- | ---: | ---: |

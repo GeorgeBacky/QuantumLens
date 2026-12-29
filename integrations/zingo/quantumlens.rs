@@ -30,7 +30,7 @@ fn exposure(field: Exposure) -> &'static str {
     }
 }
 
-fn summarize(plan: &ProportionalFeeProposal) -> Result<Proposal, &'static str> {
+pub(super) fn summarize(plan: &ProportionalFeeProposal) -> Result<Proposal, &'static str> {
     if plan.steps().len() != 1 {
         return Err("unsupported-plan");
     }

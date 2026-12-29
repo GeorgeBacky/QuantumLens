@@ -85,9 +85,13 @@ export function prepare(destination, localSource) {
   );
 
   const files = [
+    "native/src/quantumlens_compare.rs",
     "native/src/quantumlens_pc.rs",
     "native/src/quantumlens_pc_tests.rs",
     "scripts/quantumlens-ipc.test.js",
+    "src/components/send/components/QuantumLensCompare.module.css",
+    "src/components/send/components/QuantumLensCompare.test.tsx",
+    "src/components/send/components/QuantumLensCompare.tsx",
     "src/components/send/components/QuantumLensReview.module.css",
     "src/components/send/components/QuantumLensReview.test.tsx",
     "src/components/send/components/QuantumLensReview.tsx",

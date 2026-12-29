@@ -12,7 +12,9 @@ Extract the entire ZIP into a new directory. Keep all files together. Open **Zin
 
 The package uses a separate app ID, credential service and storage root at `%LOCALAPPDATA%\QuantumLens\ZingoPCReview`. The packaging script disables runtime registration of the `zcash:` URI handler, sets the native wallet base directory to the review profile and uses a distinct window title. These changes apply to the private Windows package only. The original source patch remains independent of the packaging wrapper.
 
-For confirmation against disposable local chains use the [separate native signing runner](../regtest/SIGNING.md). The Windows replay consumes recorded reports. It does not start a node, sync funds or sign transactions. The full client retains wallet functions. Use test wallets only.
+In the **NU8 transparent payment** example, choose **Compare a Unified Address**, enter only the fictional token `u1demo` and select **Compare**. The replay shows the [recorded comparison](../regtest/comparisons.json). Select **Keep original** to dismiss it. **Edit payment** leaves the replay for the example list. Never enter personal data here.
+
+For live unsigned proposals use the [loopback tests](../regtest/README.md). For confirmation against disposable local chains use the [separate native signing runner](../regtest/SIGNING.md). The Windows replay consumes recorded reports. It does not start a node, sync funds or sign transactions. The full client retains wallet functions. Use test wallets only.
 
 ## Rebuild in a disposable Windows workspace
 

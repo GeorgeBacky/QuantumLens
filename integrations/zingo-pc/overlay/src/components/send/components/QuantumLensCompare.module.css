@@ -1,0 +1,86 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--bottom-sheet-border);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.panel label {
+  color: var(--fg-default);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.entry,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.entry input {
+  min-width: 0;
+  flex: 1;
+  height: var(--button-height-sm);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--fg-default);
+  padding: 0 var(--space-8);
+  font: inherit;
+  font-family: var(--font-mono);
+}
+
+.entry input:focus-visible {
+  outline: 2px solid var(--fg-accent);
+  outline-offset: 1px;
+}
+
+.warning {
+  color: var(--fg-warning);
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: var(--space-4);
+  vertical-align: top;
+  font-weight: var(--weight-regular);
+}
+
+.table tr {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.table thead th,
+.table .changed {
+  color: var(--fg-default);
+  font-weight: var(--weight-semibold);
+}
+
+.table .changed {
+  /* A different fee or exposure can be worse for the user. */
+  background: var(--bg-view-only-subtle);
+}
+
+.actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.actions span {
+  margin-right: auto;
+}

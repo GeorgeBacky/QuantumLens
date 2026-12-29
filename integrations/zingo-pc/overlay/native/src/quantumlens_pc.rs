@@ -13,6 +13,9 @@ use zingolib::{
 };
 use zip32::AccountId;
 
+#[path = "quantumlens_compare.rs"]
+mod comparison;
+
 #[cfg(test)]
 #[path = "quantumlens_pc_tests.rs"]
 mod tests;
@@ -158,6 +161,21 @@ pub(super) fn preview_error() -> String {
 
 /// Object requests on the fee endpoint never create or clear a stored proposal.
 pub(super) async fn preview(client: &LightClient, mut args: JsonValue) -> String {
+    // A comparison refers to an existing review. It can neither acquire a
+    // spend grant nor replace the original reviewed payment.
+    if args["kind"] == "quantumlens-compare" {
+        let (Some(id), Some(address)) = (args["reviewId"].as_str(), args["address"].as_str())
+        else {
+            return preview_error();
+        };
+        if args.len() != 3 || id.len() != 32 || !(1..=2048).contains(&address.len()) {
+            return preview_error();
+        }
+        return comparison::compare(client, id, address)
+            .await
+            .map(|report| report.dump())
+            .unwrap_or_else(preview_error);
+    }
     let quote = match args["kind"].as_str() {
         Some("quantumlens-discard") if args.len() == 2 => {
             let Some(id) = args["reviewId"].as_str() else {

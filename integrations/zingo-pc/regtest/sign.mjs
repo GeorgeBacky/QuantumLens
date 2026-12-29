@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 
 const fixtures = JSON.parse(readFileSync(join(import.meta.dirname, "results.json"), "utf8"));
+const comparisons = JSON.parse(readFileSync(join(import.meta.dirname, "comparisons.json"), "utf8"));
 const cases = ["transparent", "shielded", "mixed", "shield"];
 const branches = ["37a5165b", "42e13092"];
 const windows = process.platform === "win32";
@@ -58,6 +59,15 @@ export function verifyProposals(observed, expected = fixtures) {
       "Pre-signing results differ from the replay",
     );
   }
+}
+
+export function verifyComparisons(observed) {
+  const order = (a, b) => a.network.localeCompare(b.network);
+  check(
+    isDeepStrictEqual(comparisons.map((row) => row.network).sort(), ["NU6.3", "NU8"]) &&
+      isDeepStrictEqual(observed.toSorted(order), comparisons.toSorted(order)),
+    "Pre-signing comparisons differ from the replay",
+  );
 }
 
 // Each submission must be followed by exactly one signed, mined and rescanned
@@ -178,12 +188,16 @@ async function main() {
     "Start with fresh 110-block fixtures",
   );
   const seen = [];
+  const compared = [];
   await run(exe, "loopback_regtest_", (line) => {
     const data = line.match(/Loopback regtest (\{.*\})$/);
     if (data) seen.push(JSON.parse(data[1]));
+    const pair = line.match(/Comparison regtest (\{.*\})$/);
+    if (pair) compared.push(JSON.parse(pair[1]));
   });
   verifyProposals(seen);
-  console.error("Six unsigned proposals match the recorded fixtures.");
+  verifyComparisons(compared);
+  console.error("Six unsigned reviews and two comparisons match the recorded fixtures.");
   const rows = [];
   const confirmed = {};
   for (const branch of branches) {

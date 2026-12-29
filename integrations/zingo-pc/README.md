@@ -21,6 +21,16 @@ Send and the dashboard's Quick Send share one confirmation screen. After Zingo c
 
 The model applies at NU8 on mainnet. Regtest is marked as a simulation. Testnet and earlier activation heights have no visibility estimate. A hidden address describes what appears on chain. It does not imply anonymity against a counterparty, a network observer or someone with access to the device.
 
+## Compare a Unified Address
+
+1. Review one direct transparent payment with no memo. At NU8, choose **Compare a Unified Address**. The option stays hidden for aliases, batches and ineligible reviews.
+2. Verify the full Unified Address directly with the recipient. Enter it and select **Compare**. Matching the original transparent receiver cannot establish who controls the shielded receiver.
+3. Check both fees and the visibility of the sender, recipient, amount and change. **Keep original** dismisses the comparison. **Edit payment** returns to the form. To switch, enter the verified address there and review the new proposal before authorizing it. The comparison never replaces a payment or grants permission to spend.
+
+The [native adapter](overlay/native/src/quantumlens_compare.rs) requires the same network and legacy public receiver. It rejects unsupported receivers and metadata. Zingo reselects the original plan, checks it against the live review, then previews the same amount using the entire Unified Address. Only a shielded destination with compatible proposal settings can proceed. The [Rust recommendation engine](../../crates/quantum-core/src/recommendation.rs) receives the two ordered sets of pool categories. It can report a tradeoff or incomplete information. Fees come from Zingo separately and do not determine the privacy recommendation.
+
+See the [unsigned regtest results](regtest/comparisons.json) and the [offline demo instructions](windows/README.md).
+
 ## Trust boundaries
 
 - The Electron client sends the normal ordered payments to Zingo's native process. The fee query and preview call `preview_send` without storing a spendable proposal or pausing sync.

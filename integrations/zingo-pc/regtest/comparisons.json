@@ -1,0 +1,20 @@
+[
+  {
+    "case": "same-recipient",
+    "network": "NU6.3",
+    "height": 110,
+    "decision": "unavailable",
+    "recommendedIndex": null,
+    "original": { "fee": 15000, "sender": null, "recipient": null, "amount": null },
+    "alternative": { "fee": 10000, "sender": null, "recipient": null, "amount": null }
+  },
+  {
+    "case": "same-recipient",
+    "network": "NU8",
+    "height": 110,
+    "decision": "recommended",
+    "recommendedIndex": 1,
+    "original": { "fee": 3000, "sender": "hidden", "recipient": "public", "amount": "public" },
+    "alternative": { "fee": 2000, "sender": "hidden", "recipient": "hidden", "amount": "hidden" }
+  }
+]

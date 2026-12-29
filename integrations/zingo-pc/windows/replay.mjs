@@ -6,16 +6,43 @@ const require = createRequire(new URL("../../../apps/web/package.json", import.m
 const { build } = require("esbuild");
 const folder = import.meta.dirname;
 const samples = JSON.parse(readFileSync(join(folder, "../regtest/results.json"), "utf8"));
+const comparison = JSON.parse(
+  readFileSync(join(folder, "../regtest/comparisons.json"), "utf8"),
+).find((row) => row.network === "NU8" && row.case === "same-recipient");
 samples.sort((a, b) => b.branch.localeCompare(a.branch));
 
-function install(samples) {
+function install(samples, comparison) {
   const index = /^#[0-5]$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
   window.replay = { samples, index };
   const { privacy, fee } = samples[index];
+  const canCompare = samples[index].branch === "42e13092" && samples[index].case === "transparent";
+  if (canCompare && location.hash !== "#examples") {
+    document.getElementById("note").textContent =
+      "Offline replay  ·  Compare with u1demo only  ·  Sending disabled";
+  }
   window.electronAPI = {
     native: {
       send: async (raw) => {
-        if (JSON.parse(raw).kind !== "quantumlens-preview") throw new Error("Read-only preview");
+        const request = JSON.parse(raw);
+        if (
+          canCompare &&
+          request.kind === "quantumlens-compare" &&
+          request.reviewId === "fixture-01" &&
+          request.address === "u1demo"
+        ) {
+          const { decision, recommendedIndex, alternative } = comparison;
+          return JSON.stringify({
+            decision,
+            recommendedIndex,
+            fee: alternative.fee,
+            privacy: {
+              ...privacy,
+              sender: alternative.sender,
+              recipients: [{ address: alternative.recipient, amount: alternative.amount }],
+            },
+          });
+        }
+        if (request.kind !== "quantumlens-preview") throw new Error("Read-only preview");
         return JSON.stringify({ fee, privacy, reviewId: "fixture-01" });
       },
       parse_address: async (addr) =>
@@ -64,7 +91,7 @@ export async function replay(desktop, output) {
     ),
   });
   const text = (ext) => outputFiles.find((f) => f.path.endsWith(ext)).text;
-  const boot = `(${install.toString()})(${JSON.stringify(samples)});`;
+  const boot = `(${install.toString()})(${JSON.stringify(samples)},${JSON.stringify(comparison)});`;
   const js = (boot + text(".js")).replaceAll(/<\/script/gi, "<\\/script");
   writeFileSync(
     output,

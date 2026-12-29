@@ -1,24 +1,33 @@
-"""Compare sanitized Rust test output with the six reviewed replay fixtures."""
+"""Check sanitized unsigned wallet reviews and comparisons against the offline replay."""
 import json
 import sys
 from pathlib import Path
 
 
-expected = json.loads(Path(__file__).with_name("results.json").read_text(encoding="utf-8"))
-observed = []
+reviews, comparisons = [], []
 for line in sys.stdin:
-    _, marker, payload = line.partition("Loopback regtest ")
-    if marker:
-        observed.append(json.loads(payload))
+    for label, rows in (("Loopback regtest ", reviews), ("Comparison regtest ", comparisons)):
+        _, marker, payload = line.partition(label)
+        if marker:
+            rows.append(json.loads(payload))
 
 
-def key(row):
-    return row["branch"], row["case"]
+def check(filename, observed, field, required):
+    expected = json.loads(Path(__file__).with_name(filename).read_text(encoding="utf-8"))
+
+    def canonical(rows):
+        # Ignore order, keep duplicates and distinguish JSON true from index 1.
+        return sorted(json.dumps(row, sort_keys=True) for row in rows)
+
+    if (len(expected) != len(required) or
+            {(row[field], row["case"]) for row in expected} != required or
+            canonical(observed) != canonical(expected)):
+        sys.exit(f"Unexpected regtest data for {filename}. Review the test locally.")
 
 
-required = {(branch, case) for branch in ("37a5165b", "42e13092")
-            for case in ("transparent", "shielded", "mixed")}
-if (len(expected) != 6 or {key(row) for row in expected} != required or
-        sorted(observed, key=key) != sorted(expected, key=key)):
-    sys.exit("Unexpected regtest results. Review the local test output before replacing fixtures.")
-print("Six Zingo proposal results match the offline replay.")
+check("results.json", reviews, "branch",
+      {(branch, case) for branch in ("37a5165b", "42e13092")
+       for case in ("transparent", "shielded", "mixed")})
+check("comparisons.json", comparisons, "network",
+      {(network, "same-recipient") for network in ("NU6.3", "NU8")})
+print("Six Zingo reviews and two comparisons match the recorded fixtures.")

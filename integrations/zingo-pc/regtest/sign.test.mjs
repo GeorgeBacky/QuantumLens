@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import comparisons from "./comparisons.json" with { type: "json" };
 import fixtures from "./results.json" with { type: "json" };
-import { receipts, verifyProposals } from "./sign.mjs";
+import { receipts, verifyComparisons, verifyProposals } from "./sign.mjs";
 
 const branch = "42e13092";
 const examples = [
@@ -29,6 +30,21 @@ test("require every proposal exactly once before signing", () => {
   for (const bad of [[], fixtures.slice(1), [fixtures[1], ...fixtures.slice(1)]]) {
     assert.throws(() => verifyProposals(bad));
     assert.throws(() => verifyProposals(fixtures, bad));
+  }
+});
+
+test("require both unsigned comparisons and the exact recommendation before signing", () => {
+  verifyComparisons(comparisons.toReversed());
+  const [inactive, active] = comparisons;
+  for (const bad of [
+    [inactive],
+    [active, active],
+    [...comparisons, active],
+    [inactive, { ...active, recommendedIndex: true }],
+    [inactive, { ...active, decision: "tradeoff" }],
+    [inactive, { ...active, address: "unexpected" }],
+  ]) {
+    assert.throws(() => verifyComparisons(bad));
   }
 });
 

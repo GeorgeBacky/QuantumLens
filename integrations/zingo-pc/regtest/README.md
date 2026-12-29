@@ -62,6 +62,17 @@ wallet address, review ID, memo or selected note reference belongs in that file.
 On NU6.3 the SDK declines all three estimates because NU8 is inactive. The fees
 come from Zingo's proposals. These are sample results for these chains and inputs.
 
+## Compare two proposals for one payment
+
+The same unsigned tests also derive a transparent address and a Unified Address from a separate disposable recipient wallet. Both proposals pay **0.25 test ZEC** without a memo, using the same mined input and anchor. The wallet verifies the original selection before requesting the alternative. The SDK sees pool categories only. The test checks that an alternative cannot use the original approval, then creates and clears a fresh review for the edited payment.
+
+| Network at height 110 | Original → alternative fee (zats) | Recommendation |
+| --- | --- | --- |
+| NU8 | 3,000 → 2,000 | The second proposal hides the recipient address and amount. Sender and change stay hidden. |
+| NU6.3 | 15,000 → 10,000 | Unavailable. Both wallet proposals exist, but the model is inactive. |
+
+`check.py` requires all six reviews and [both comparison records](comparisons.json) exactly once. Index 1 means the second proposal. A null index means no recommendation. Fees depend on the proposal and are independent of the privacy decision. A matching public receiver alone cannot establish ownership in a real payment. The test controls both recipient addresses by construction.
+
 ## Evidence and limits
 
 Verification checks loopback listeners, the regtest genesis hash, active consensus branch, zero peers, an empty mempool and the presence of only a mining reward in every block. It also checks the indexer’s chain name, contiguous compact blocks from genesis, Ironwood commitment counts, tip hash and height against Zebra. Zebra labels the chain `test` on its blockchain-info RPC. The regtest genesis hash and lightwalletd’s `regtest` response distinguish these local fixtures. Heights come from actual blocks, independent of the node’s time-based estimate.

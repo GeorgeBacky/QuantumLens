@@ -290,6 +290,269 @@ mod fixtures {
         .await
     }
 
+    // Both destinations come from one disposable recipient, distinct from the
+    // sender. The wallet verifies the shared transparent receiver before it can
+    // compare the actual pools chosen for these two requests.
+    fn recipient_options(chain: ChainType, seed: &str) -> (String, String, String, String) {
+        use zcash_keys::{address::UnifiedAddress, encoding::AddressCodec};
+        use zingolib::{
+            config::WalletConfig,
+            testutils::default_test_wallet_settings,
+            wallet::{keys::unified::ReceiverSelection, LightWallet},
+        };
+        let mut wallet = LightWallet::new(
+            chain,
+            WalletConfig::MnemonicPhrase {
+                mnemonic_phrase: seed.to_owned(),
+                no_of_accounts: 1.try_into().unwrap(),
+                birthday: 1,
+                wallet_settings: default_test_wallet_settings(),
+            },
+        )
+        .unwrap();
+        let (_, shielded) = wallet
+            .generate_unified_address(ReceiverSelection::all_shielded(), AccountId::ZERO)
+            .unwrap();
+        let (_, legacy) = wallet
+            .generate_transparent_address(AccountId::ZERO, false)
+            .unwrap();
+        let (_, unrelated) = wallet
+            .generate_transparent_address(AccountId::ZERO, false)
+            .unwrap();
+        assert!(legacy != unrelated);
+        let combine = |receiver| {
+            UnifiedAddress::from_receivers(
+                shielded.orchard().copied(),
+                shielded.sapling().copied(),
+                Some(receiver),
+                None,
+                None,
+            )
+            .unwrap()
+            .encode(&chain)
+        };
+        (
+            legacy.encode(&chain),
+            combine(legacy),
+            combine(unrelated),
+            shielded.encode(&chain),
+        )
+    }
+
+    // The test only holds a shared client reference during selection and
+    // comparison. Zingolib requires &mut LightClient to store a send proposal.
+    async fn selected(
+        client: &LightClient,
+        rows: &JsonValue,
+        tip: BlockHeight,
+        destination: PoolType,
+    ) -> ProportionalFeeProposal {
+        let request = payment_request(rows).expect("comparison payment");
+        let plan = client
+            .preview_send(request, AccountId::ZERO)
+            .await
+            .unwrap_or_else(|_| panic!("comparison selection failed"));
+        assert_eq!(BlockHeight::from(plan.min_target_height()), tip + 1);
+        assert_eq!(plan.steps().len(), 1);
+        let step = plan.steps().first();
+        assert!(step.transaction_request() == &payment_request(rows).unwrap());
+        let payment = &step.transaction_request().payments()[&0];
+        assert!(payment.amount() == Some(Zatoshis::const_from_u64(25_000_000)));
+        assert!(payment.memo().is_none());
+        assert!(step.transparent_inputs().is_empty());
+        assert!(step
+            .shielded_inputs()
+            .unwrap()
+            .notes()
+            .iter()
+            .all(|note| PoolType::Shielded(note.note().pool()) == PoolType::IRONWOOD));
+        assert_eq!(step.payment_pools().get(&0), Some(&destination));
+        let change = step.balance().proposed_change();
+        assert_eq!(change.len(), 1);
+        assert_eq!(change[0].output_pool(), PoolType::IRONWOOD);
+        assert!(step.balance().fee_required().into_u64() > 0);
+        assert_eq!(step.balance().fee_required(), total_fee(&plan).unwrap());
+        plan
+    }
+
+    fn check_slot(answer: &JsonValue, selected: &ProportionalFeeProposal) {
+        let current = slot();
+        let review = current.as_ref().expect("active original review");
+        assert!(Some(review.id.as_str()) == answer["reviewId"].as_str());
+        assert!(review.payments == answer["payments"]);
+        assert!(review.matches(selected));
+    }
+
+    async fn compare_same_recipient(
+        client: &mut LightClient,
+        tip: BlockHeight,
+        recipient_seed: &str,
+        mined: bool,
+    ) -> JsonValue {
+        use pepper_sync::wallet::SyncMode;
+
+        assert!(!client.is_online());
+        assert_eq!(client.sync_mode(), SyncMode::NotRunning);
+        let chain = client.chain_type();
+        let active = chain == ChainType::Regtest(nu8());
+        let (legacy, unified, wrong, unlinked) = recipient_options(chain, recipient_seed);
+        let rows =
+            |address: &str| json::array![object! { "address" => address, "amount" => 25_000_000 }];
+        let original = selected(client, &rows(&legacy), tip, PoolType::TRANSPARENT).await;
+        let alternative = selected(client, &rows(&unified), tip, PoolType::IRONWOOD).await;
+        let before = original.steps().first();
+        let after = alternative.steps().first();
+        assert!(before.shielded_inputs() == after.shielded_inputs());
+        assert_eq!(before.anchor_height(), after.anchor_height());
+        let fee = |plan: &ProportionalFeeProposal| total_fee(plan).unwrap().into_u64();
+        let first = quantumlens::review(chain, &original);
+        let second = quantumlens::review(chain, &alternative);
+        if active {
+            assert!(first == report("modeled", &[("public", "public")]));
+            assert!(second == report("modeled", &[("hidden", "hidden")]));
+        } else {
+            let unavailable = object! { "status" => "unavailable", "reason" => "inactive-upgrade" };
+            assert!(first == unavailable && second == unavailable);
+        }
+
+        let answer = reviewed(client, rows(&legacy), first.clone()).await;
+        assert_eq!(answer["fee"].as_u64(), Some(fee(&original)));
+        if mined {
+            check_mined_inputs(client, tip, &[PoolType::TRANSPARENT], &[]).await;
+        }
+        let request = |address: &str| {
+            object! {
+                "kind" => "quantumlens-compare", "reviewId" => answer["reviewId"].clone(),
+                "address" => address
+            }
+        };
+        let mut stale = request(&unified);
+        let mut wrong_id = answer["reviewId"].as_str().unwrap().to_owned();
+        let digit = if wrong_id.starts_with('0') { "1" } else { "0" };
+        wrong_id.replace_range(0..1, digit);
+        stale["reviewId"] = wrong_id.into();
+        let mut modified = request(&unified);
+        modified["amount"] = 25_000_001.into();
+        for invalid in [
+            stale,
+            modified,
+            request(&legacy),
+            request(&wrong),
+            request(&unlinked),
+            request(""),
+        ] {
+            assert!(native_preview(client, invalid).await == preview_error());
+        }
+        check_slot(&answer, &original);
+        let reply = native_preview(client, request(&unified)).await;
+        let (decision, index) = if active {
+            let expected = object! {
+                "decision" => "recommended", "recommendedIndex" => 1,
+                "fee" => fee(&alternative), "privacy" => second.clone()
+            };
+            let actual = json::parse(&reply).expect("comparison reply");
+            assert!(actual == expected);
+            (
+                actual["decision"].clone(),
+                actual["recommendedIndex"].clone(),
+            )
+        } else {
+            assert!(reply == preview_error());
+            (JsonValue::from("unavailable"), JsonValue::Null)
+        };
+        assert_eq!(client.sync_mode(), SyncMode::NotRunning);
+        check_slot(&answer, &original);
+        assert!(!slot().as_ref().unwrap().matches(&alternative));
+
+        // Even a perfectly reconstructed alternative cannot use the original
+        // approval. A failed substitution must consume that approval exactly once.
+        let mut substitution = answer.clone();
+        substitution["payments"] = rows(&unified);
+        substitution["privacy"] = second.clone();
+        substitution["fee"] = fee(&alternative).into();
+        assert!(!prepare_reviewed(client, &substitution.dump()).await);
+        assert!(slot().is_none());
+        assert!(!prepare_reviewed(client, &answer.dump()).await);
+        assert!(native_preview(client, request(&unified)).await == preview_error());
+
+        let fresh = reviewed(client, rows(&unified), second.clone()).await;
+        assert!(fresh["reviewId"] != answer["reviewId"]);
+        assert_eq!(fresh["fee"].as_u64(), Some(fee(&alternative)));
+        if mined {
+            check_mined_inputs(client, tip, &[PoolType::IRONWOOD], &[]).await;
+        }
+        assert!(native_preview(client, request(&unified)).await == preview_error());
+        check_slot(&fresh, &alternative);
+        check_once(client, fresh).await;
+        assert!(slot().is_none());
+
+        // Do not emit requests, review handles or the wallet's selected inputs.
+        let summary = |plan: &ProportionalFeeProposal, report: &JsonValue| {
+            object! {
+                "fee" => fee(plan), "sender" => report["sender"].clone(),
+                "recipient" => report["recipients"][0]["address"].clone(),
+                "amount" => report["recipients"][0]["amount"].clone()
+            }
+        };
+        object! {
+            "case" => "same-recipient", "network" => if active { "NU8" } else { "NU6.3" },
+            "height" => u32::from(tip),
+            "decision" => decision, "recommendedIndex" => index,
+            "original" => summary(&original, &first), "alternative" => summary(&alternative, &second)
+        }
+    }
+
+    #[test]
+    fn funded_offline_compares_same_recipient_without_reusing_or_signing_a_review() {
+        scenario(async {
+            let mut client = funded(&[100_000_000]).await;
+            compare_same_recipient(
+                &mut client,
+                BlockHeight::from_u32(20),
+                zingolib::testutils::test_vectors::seeds::ABANDON_ART_SEED,
+                false,
+            )
+            .await;
+        });
+    }
+
+    #[test]
+    fn funded_offline_comparisons_reject_changed_inputs_expiry_and_cancellation() {
+        scenario(async {
+            let client = funded(&[100_000_000]).await;
+            let changed = funded(&[99_999_999]).await;
+            let (legacy, unified, _, _) = recipient_options(
+                client.chain_type(),
+                zingolib::testutils::test_vectors::seeds::ABANDON_ART_SEED,
+            );
+            let rows =
+                json::array![object! { "address" => legacy.as_str(), "amount" => 25_000_000 }];
+            let expected = report("modeled", &[("public", "public")]);
+            let original = reviewed(&client, rows.clone(), expected.clone()).await;
+            let mut request = object! {
+                "kind" => "quantumlens-compare", "reviewId" => original["reviewId"].clone(),
+                "address" => unified
+            };
+            // Same network, target and fee, but a different note balance.
+            assert!(native_preview(&changed, request.clone()).await == preview_error());
+            assert!(native_preview(&client, request.clone()).await != preview_error());
+            slot().as_mut().unwrap().expires = Instant::now();
+            assert!(native_preview(&client, request.clone()).await == preview_error());
+            let fresh = reviewed(&client, rows, expected).await;
+            assert!(native_preview(&client, request.clone()).await == preview_error());
+            request["reviewId"] = fresh["reviewId"].clone();
+            let discard = object! {
+                "kind" => "quantumlens-discard", "reviewId" => fresh["reviewId"].clone()
+            };
+            assert_eq!(
+                native_preview(&client, discard).await,
+                r#"{"discarded":true}"#
+            );
+            assert!(native_preview(&client, request).await == preview_error());
+            assert!(slot().is_none());
+        });
+    }
+
     #[test]
     fn funded_offline_wallet_rechecks_the_exact_preview_before_confirmation() {
         scenario(async {
@@ -818,6 +1081,8 @@ mod fixtures {
         } else {
             client.go_offline().await;
             assert!(!client.is_online());
+            let result = compare_same_recipient(&mut client, tip, HOSPITAL_MUSEUM_SEED, true).await;
+            println!("Comparison regtest {}", result.dump());
         }
 
         // A separate public test vector owns the shielded recipient.

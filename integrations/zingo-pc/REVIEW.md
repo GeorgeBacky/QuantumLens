@@ -10,6 +10,8 @@ The [loopback tests](regtest/README.md) ran against two local Zebra chains at he
 
 See the [six public results](regtest/results.json) for the exact fields and fees. The [Windows guide](windows/README.md) separates the executable’s offline replay from the full PC client. The replay uses the real confirmation component with recorded results and fictional addresses.
 
+The [paired tests](regtest/comparisons.json) hold the recipient wallet, amount and input constant. At NU8, the shielded proposal hid the recipient and amount without exposing more about the sender or change. NU6.3 returned no recommendation. We also tested a stale review, mismatched receiver, cancellation and attempts to reuse the original approval for the alternative. Choosing a different address requires a new review. The user must verify the whole address independently.
+
 The [separate signing exercise](regtest/SIGNING.md) uses fresh chains. It checks signed payments, block inclusion, a new recipient scan and shielding with overlapping fee requests. The [audit checklist](AUDIT.md) separates evidence from the wallet layer, the Electron handlers and the packaged application. Record the platform and exact revision for each result.
 
 ## What crosses each boundary
