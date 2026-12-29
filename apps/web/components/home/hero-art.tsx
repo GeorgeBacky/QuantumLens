@@ -4,6 +4,7 @@ import { Pause, Play } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { mountHero } from "@/lib/hero-scene";
+import { mountLens, mountShield, mountWallet } from "@/lib/scene";
 
 export function HeroArt({
   children,
@@ -31,8 +32,8 @@ export function HeroArt({
         ? import("@/lib/network-globe").then((m) => m.mountNetwork)
         : model === "coin"
           ? import("@/lib/hero-scene").then((m) => m.mountHero)
-          : import("@/lib/scene").then((m) =>
-              model === "wallet" ? m.mountWallet : model === "lens" ? m.mountLens : m.mountShield,
+          : Promise.resolve(
+              model === "wallet" ? mountWallet : model === "lens" ? mountLens : mountShield,
             );
     void renderer
       .then((mountHero) => {

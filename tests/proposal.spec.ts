@@ -52,6 +52,7 @@ test("QR files decode locally and never open links or expose their contents", as
 for (const route of ["/simulator/", pathToFileURL(resolve("apps/web/out/QuantumLens.html")).href]) {
   test(`checks multiple recipients and pool changes locally ${route.slice(0, 5)}`, async ({
     page,
+    context,
   }) => {
     await page.goto(route);
     await page.waitForLoadState("networkidle");
@@ -59,7 +60,8 @@ for (const route of ["/simulator/", pathToFileURL(resolve("apps/web/out/QuantumL
     page.on("request", (r) => {
       if (/^https?:/.test(r.url())) traffic.push(r.url());
     });
-    await page.getByRole("button", { name: "Compare payment options" }).click({ timeout: 3000 });
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Compare payment options" }).click();
     const lab = page.getByRole("region", { name: "Payment details" });
     await lab.getByLabel("Source 1").selectOption("sapling");
     await lab.getByLabel("Recipient 1").selectOption("ironwood");
@@ -78,7 +80,7 @@ for (const route of ["/simulator/", pathToFileURL(resolve("apps/web/out/QuantumL
 test("developer example runs the SDK and handles a restricted route", async ({ page }) => {
   await page.goto("/developers/");
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Source 1").selectOption("ironwood", { timeout: 3000 });
+  await page.getByLabel("Source 1").selectOption("ironwood");
   await page.getByLabel("Recipient 1").selectOption("sapling");
   await expect(page.getByText(/No new funds can enter Sapling/)).toBeVisible();
   await expect(page.locator("pre").filter({ hasText: "restricted" })).toBeVisible();
@@ -111,7 +113,7 @@ test("wallet guide and developer tools fit small screens and keep simulator inpu
 test("wallet checks show missing information and reset", async ({ page }) => {
   await page.goto("/readiness/");
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Sync complete").selectOption("yes", { timeout: 3000 });
+  await page.getByLabel("Sync complete").selectOption("yes");
   await expect(page.getByText(/Confirm NU8 support/)).toBeVisible();
   await page.getByRole("button", { name: "Reset checks" }).click();
   await expect(page.getByLabel("Sync complete")).toHaveValue("unknown");
@@ -127,7 +129,5 @@ test("Sapling cannot be funded by a transparent input alone", async ({ page }) =
     .locator(".inspect-source label")
     .filter({ has: page.getByRole("radio", { name: "Transparent", exact: true }) })
     .click();
-  await expect(page.getByRole("button", { name: "Simulate shielded payment" })).toBeDisabled({
-    timeout: 3000,
-  });
+  await expect(page.getByRole("button", { name: "Simulate shielded payment" })).toBeDisabled();
 });

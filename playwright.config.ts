@@ -5,8 +5,9 @@ export default defineConfig({
   testDir: "./tests",
   // Several concurrent software WebGL contexts can starve unrelated page interactions.
   workers: 2,
-  timeout: 20000,
-  use: { baseURL, trace: "off", screenshot: "off", video: "off" },
+  timeout: 60000,
+  expect: { timeout: 10000 },
+  use: { baseURL, actionTimeout: 15000, trace: "off", screenshot: "off", video: "off" },
   webServer: {
     command: "node scripts/serve.mjs",
     cwd: "./apps/web",

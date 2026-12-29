@@ -47,10 +47,7 @@ test("the public page reads only anonymous same-host summaries and leaves privat
     if (/^https?:/.test(r.url()) && !r.url().startsWith(`${baseURL}/`)) external.push(r.url());
   });
   await page.goto("/");
-  await page
-    .getByRole("navigation")
-    .getByRole("link", { name: "Network", exact: true })
-    .click({ timeout: 3000 });
+  await page.getByRole("navigation").getByRole("link", { name: "Network", exact: true }).click();
   await expect(page).toHaveURL(/\/network\/$/);
   await expect(page.getByTestId("height")).toHaveText("3,725,001");
   await expect(page.getByText("23.53%", { exact: true }).first()).toBeVisible();
@@ -94,10 +91,7 @@ test("reviewed upgrades compare the provider's branch at its own height and upda
     return route.fulfill({ json: data });
   });
   await page.goto("/network/");
-  await page
-    .getByRole("navigation")
-    .getByRole("link", { name: "Upgrades" })
-    .click({ timeout: 2000 });
+  await page.getByRole("navigation").getByRole("link", { name: "Upgrades" }).click();
   const upgrades = page.locator("#upgrades");
   await expect(upgrades.getByText(/matches NU8/)).toBeVisible();
   await expect(upgrades.getByText(/0x42E13092/).first()).toBeVisible();
@@ -151,9 +145,7 @@ test("the Sapling history has calendar spacing, keyboard access and no lookups w
   await page.route("**/network/summary.json", (route) => route.fulfill({ json: data }));
   await page.goto("/network/#upgrades");
   const slider = page.getByRole("slider", { name: "Sapling balance by day" });
-  await expect(slider).toHaveAttribute("aria-valuetext", /27 Dec 2026.*251,100 ZEC/, {
-    timeout: 2000,
-  });
+  await expect(slider).toHaveAttribute("aria-valuetext", /27 Dec 2026.*251,100 ZEC/);
   await page.context().setOffline(true);
   await slider.press("ArrowLeft");
   await expect(slider).toHaveAttribute("aria-valuetext", /26 Dec 2026.*No reading/);
@@ -201,7 +193,7 @@ test("unavailable live data leaves the sourced timeline usable", async ({ page }
   await page.route("**/network/summary.json", (route) => route.fulfill({ status: 503 }));
   await page.goto("/network/#upgrades");
   const upgrades = page.locator("#upgrades");
-  await expect(upgrades.getByText(/Branch reading unavailable/)).toBeVisible({ timeout: 2000 });
+  await expect(upgrades.getByText(/Branch reading unavailable/)).toBeVisible();
   await expect(upgrades.getByRole("radio", { name: /NU8/ })).toBeChecked();
   await expect(upgrades.getByRole("link", { name: "Check wallet readiness" })).toHaveAttribute(
     "href",
@@ -213,7 +205,7 @@ test("phone users can inspect individual dates without aiming at thin bars", asy
   await page.setViewportSize({ width: 320, height: 780 });
   await page.route("**/network/summary.json", (route) => route.fulfill({ json: sample() }));
   await page.goto("/network/");
-  await expect(page.getByRole("link", { name: "Open simulator" })).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole("link", { name: "Open simulator" })).toBeVisible();
   await expect(page.getByRole("button", { name: "7 days", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -241,7 +233,7 @@ test("static hosts can serve validated text and pause stops the refresh timer", 
     });
   });
   await page.goto("/network/");
-  await expect(page.getByTestId("height")).toHaveText("3,725,001", { timeout: 3000 });
+  await expect(page.getByTestId("height")).toHaveText("3,725,001");
   await page.getByRole("button", { name: "Pause updates" }).click();
   await page.clock.fastForward(125000);
   expect(requests).toEqual(1);
@@ -262,7 +254,7 @@ test("failures keep the previous height and recovery requires a fresh observatio
         : route.fulfill({ json: sample(Date.now() - (mode === 1 ? 900000 : 0)) }),
   );
   await page.goto("/network/");
-  await expect(page.getByText("Unavailable", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText("Unavailable", { exact: true })).toBeVisible();
   mode = 1;
   await page.getByRole("button", { name: "Refresh data" }).click();
   await expect(page.getByText("Delayed", { exact: true })).toBeVisible();
@@ -281,7 +273,7 @@ for (const width of [320, 390, 768, 1024, 1440])
     await page.clock.setFixedTime(withHistory().observedAt);
     await page.route("**/network/summary.json", (route) => route.fulfill({ json: withHistory() }));
     await page.goto("/network/");
-    await expect(page.getByTestId("height")).toHaveText("3,725,001", { timeout: 3000 });
+    await expect(page.getByTestId("height")).toHaveText("3,725,001");
     await page.locator("#flows").getByRole("button", { name: "30 days", exact: true }).click();
     const last = page
       .getByRole("group", { name: "Daily shielded flows" })

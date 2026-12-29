@@ -4,7 +4,7 @@ Local Zcash transaction privacy simulator, address inspector and reusable SDK.
 
 ## Quick start
 
-Use Node.js 22.18+ and pnpm 11.25.0. Building the SDK requires a Rust toolchain with a native linker, the WebAssembly target and a matching wasm-bindgen CLI. For a fresh machine with rustup installed, run these commands from the workspace root.
+Use Node.js 22.18+ and pnpm 11.25.0. CI uses Node.js 24 and Rust 1.101.0. Building the SDK requires a Rust toolchain with a native linker, the WebAssembly target and a matching wasm-bindgen CLI. For a fresh machine with rustup installed, run these commands from the workspace root.
 
 ```sh
 rustup target add wasm32-unknown-unknown

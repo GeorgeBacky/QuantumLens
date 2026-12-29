@@ -3,7 +3,7 @@ import { Eye, Maximize2, RotateCw, ShieldCheck, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
-import type { mountScene } from "@/lib/scene";
+import { mountScene } from "@/lib/scene";
 import { endpoints, useSession } from "@/lib/session";
 import { Button } from "./ui/button";
 
@@ -114,26 +114,29 @@ export function PaymentFlow({
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    let active = true;
-    async function render() {
+    // Load the renderer with the page. A late chunk request must never be
+    // needed for a draft change or for switching tools while offline.
+    const render = () => {
       try {
-        const { mountScene } = await import("@/lib/scene");
-        if (!active || !element) return;
         scene.current?.dispose();
         scene.current = mountScene(element, left === "shielded", right === "shielded");
       } catch {
         // The entire SVG diagram stays available with WebGL or scripts blocked.
-        element?.parentElement?.removeAttribute("data-renderer");
+        scene.current = undefined;
+        element.parentElement?.removeAttribute("data-renderer");
       }
-    }
-    void render();
-    const observer = new MutationObserver(render);
+    };
+    let frame = requestAnimationFrame(render);
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(render);
+    });
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-theme"],
     });
     return () => {
-      active = false;
+      cancelAnimationFrame(frame);
       observer.disconnect();
       scene.current?.dispose();
       scene.current = undefined;

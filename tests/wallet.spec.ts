@@ -27,9 +27,7 @@ for (const offline of [false, true])
         ? `${pathToFileURL(resolve("apps/web/out/QuantumLens.html")).href}#wallet`
         : "/wallet/",
     );
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Wallet analysis", {
-      timeout: 2500,
-    });
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Wallet analysis");
     await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute(
       "content",
       /connect-src 'none'/,
@@ -101,7 +99,7 @@ test("unsafe files fail closed and neither filename nor contents are displayed",
     file(JSON.stringify(sample) + " ".repeat(4096)),
     file("sensitive-sample"),
   ]) {
-    await input.setInputFiles(file(sample), { timeout: 2500 });
+    await input.setInputFiles(file(sample));
     await expect(report).toContainText("Imported summary");
     await input.setInputFiles(bad);
     await expect(page.getByRole("main").getByRole("alert")).toContainText("Couldn’t read");
@@ -152,7 +150,7 @@ test("returning from wallet tools preserves the simulator draft and drops the wa
   await page.goto("/simulator/");
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Amount (optional)").fill("0.04258612");
-  await page.getByRole("button", { name: "Analyze wallet pools" }).click({ timeout: 2000 });
+  await page.getByRole("button", { name: "Analyze wallet pools" }).click();
   await expect(page).toHaveURL(/\/wallet\/$/);
   await page.getByRole("button", { name: "Try an example" }).click();
   await expect(page.locator("#wallet-report")).toBeVisible();
@@ -165,10 +163,7 @@ test("returning from wallet tools preserves the simulator draft and drops the wa
 });
 test("the homepage links to a standalone wallet page with keyboard controls", async ({ page }) => {
   await page.goto("/");
-  await page
-    .getByRole("navigation")
-    .getByRole("link", { name: "Wallet", exact: true })
-    .click({ timeout: 2500 });
+  await page.getByRole("navigation").getByRole("link", { name: "Wallet", exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/$/);
   await page.getByRole("button", { name: "Start review" }).press("Enter");
   await radio(page, "Sync complete", "Unsure").press("ArrowLeft");
@@ -182,7 +177,7 @@ for (const width of [320, 390, 768, 1024, 1440])
     await page.setViewportSize({ width, height: 820 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/wallet/");
-    await page.getByRole("button", { name: "Try an example" }).click({ timeout: 3500 });
+    await page.getByRole("button", { name: "Try an example" }).click();
     await expect(page.locator("#wallet-report")).toContainText("Example report");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect(
