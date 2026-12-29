@@ -1,16 +1,7 @@
 import { build } from "esbuild";
-import { run } from "../../../scripts/toolchain.mjs";
+import { buildWasm, run } from "../../../scripts/toolchain.mjs";
 
-run(
-  "cargo",
-  "build",
-  "--locked",
-  "--release",
-  "--target",
-  "wasm32-unknown-unknown",
-  "--package",
-  "quantum-core",
-);
+buildWasm("--locked", "--release", "--package", "quantum-core");
 run(
   "wasm-bindgen",
   "--target",

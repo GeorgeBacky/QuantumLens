@@ -29,7 +29,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt --target wasm32-unknown-unknown
       - run: rustup default stable
       - run: cargo fmt --all -- --check
-      - run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+      - name: Install the matching wasm-bindgen CLI
+        run: |
+          cd "$RUNNER_TEMP"
+          bundle=wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+          curl --fail --silent --show-error --location --retry 3 -o bindgen.tar.gz "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$bundle.tar.gz"
+          echo '98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862  bindgen.tar.gz' | sha256sum --check
+          tar -xzf bindgen.tar.gz "$bundle/wasm-bindgen"
+          echo "$RUNNER_TEMP/$bundle" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm verify
