@@ -16,7 +16,8 @@ import Image from "next/image";
 import { Brand } from "@/components/brand";
 import { Comparison } from "@/components/home/comparison";
 import { HeroArt } from "@/components/home/hero-art";
-import { Menu } from "@/components/menu";
+import { SiteHeader } from "@/components/site-header";
+import { Button } from "@/components/ui/button";
 import { examples } from "@/generated/examples";
 import "./landing.css";
 
@@ -29,7 +30,7 @@ export const metadata = {
 const questions = [
   [
     "Do I need Zcash to try it?",
-    "No. Choose the address types and try any example amount. QuantumLens never asks for a balance, a seed phrase or a private key.",
+    "No. Choose the address types and try an example amount. The migration tool uses fictional balances. You never need to connect a wallet or enter a seed phrase or private key.",
   ],
   [
     "Can QuantumLens send a payment?",
@@ -51,9 +52,11 @@ const questions = [
 
 function Launch() {
   return (
-    <a className="ts-button" href="/simulator/">
-      Open simulator <ArrowRight size={20} aria-hidden="true" />
-    </a>
+    <Button asChild size="lg" className="ts-button">
+      <a href="/simulator/">
+        Open simulator <ArrowRight size={20} aria-hidden="true" />
+      </a>
+    </Button>
   );
 }
 
@@ -92,25 +95,7 @@ export default function Home() {
       <a className="skip-link" href="#overview">
         Skip to content
       </a>
-      <header className="site-header home-width">
-        <a href="/" rel="home" aria-label="QuantumLens home">
-          <Brand />
-        </a>
-        <Menu>
-          <a href="/guide/">How it works</a>
-          <a href="/inspector/">Address inspector</a>
-          <a href="/wallet/">Wallet</a>
-          <a href="/network/">Network</a>
-          <a href="/privacy/">Privacy</a>
-          <a href="/developers/">Developers</a>
-        </Menu>
-        <a className="nav-launch" href="/simulator/" aria-label="Open simulator">
-          <span>
-            <span className="nav-verb">Open </span>simulator
-          </span>{" "}
-          <ArrowUpRight size={17} aria-hidden="true" />
-        </a>
-      </header>
+      <SiteHeader current="home" />
       <main>
         <section id="overview" className="home-hero home-width" aria-labelledby="hero-title">
           <div className="hero-message">

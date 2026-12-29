@@ -20,6 +20,7 @@ import { type AnalysisRequest, analyze } from "@/lib/analysis";
 import { Brand } from "./brand";
 import { HeroArt } from "./home/hero-art";
 import { ToolHeader } from "./tool-header";
+import { Button } from "./ui/button";
 
 const blank: WalletSummary = {
   schemaVersion: 1,
@@ -202,12 +203,12 @@ function WalletReport({
                 : "This review uses the information you supplied. It can’t check your wallet, funds or identity."}
           </p>
           <div className="review-actions">
-            <button className="home-text-link" type="button" onClick={() => go("wallet-answers")}>
+            <Button className="home-text-link" variant="link" onClick={() => go("wallet-answers")}>
               Edit answers <ArrowUp size={16} />
-            </button>
-            <button className="home-text-link" type="button" onClick={clear}>
+            </Button>
+            <Button className="home-text-link" variant="link" onClick={clear}>
               <RotateCcw size={16} /> Clear review
-            </button>
+            </Button>
           </div>
         </div>
         <ol className="wallet-findings">
@@ -372,12 +373,12 @@ export function WalletAnalysis({
               entering amounts or connecting it.
             </p>
             <div className="hero-actions">
-              <button className="ts-button" type="button" onClick={() => go("wallet-answers")}>
+              <Button className="ts-button" size="lg" onClick={() => go("wallet-answers")}>
                 Start review <ArrowDown size={18} />
-              </button>
-              <button
+              </Button>
+              <Button
                 className="example-link"
-                type="button"
+                variant="link"
                 onClick={() => {
                   setSummary(example);
                   run({ type: "poolReview", summary: example }, "example");
@@ -385,7 +386,7 @@ export function WalletAnalysis({
               >
                 <CirclePlay size={20} />
                 Try an example
-              </button>
+              </Button>
             </div>
           </div>
           <HeroArt model="wallet">
@@ -408,9 +409,9 @@ export function WalletAnalysis({
               If your wallet only shows a combined total, leave individual pools on <b>Unsure</b>.
               An address can’t tell you where your funds are.
             </p>
-            <button type="button" className="home-text-link" onClick={() => go("wallet-import")}>
+            <Button variant="link" className="home-text-link" onClick={() => go("wallet-import")}>
               Use a summary file <ArrowDown size={16} />
-            </button>
+            </Button>
           </div>
           <div className="wallet-questions">
             <div className="wallet-question-head">
@@ -418,10 +419,10 @@ export function WalletAnalysis({
                 <Wallet size={19} />
                 {sourceLabels[origin]}
               </h3>
-              <button type="button" onClick={clear}>
+              <Button variant="ghost" size="sm" onClick={clear}>
                 <RotateCcw size={15} />
                 Reset
-              </button>
+              </Button>
             </div>
             <Answer
               title="Sync complete"
@@ -438,18 +439,18 @@ export function WalletAnalysis({
                 choose={(value) => edit({ ...summary, pools: { ...summary.pools, [pool]: value } })}
               />
             ))}
-            <button
+            <Button
               className="ts-button"
-              type="button"
+              size="lg"
               disabled={busy}
               onClick={() => run({ type: "poolReview", summary }, origin)}
             >
               {busy ? "Reviewing…" : "Review answers"} <ArrowRight size={17} />
-            </button>
+            </Button>
             {review && (
-              <button type="button" className="home-text-link" onClick={() => go("wallet-report")}>
+              <Button variant="link" className="home-text-link" onClick={() => go("wallet-report")}>
                 View current report <ArrowDown size={15} />
-              </button>
+              </Button>
             )}
             {error && (
               <p role="alert" id="wallet-error" tabIndex={-1}>
@@ -479,29 +480,32 @@ export function WalletAnalysis({
               recovery phrase, private key or viewing key.
             </p>
             <div className="summary-actions">
-              <label className="ts-button">
-                <FileUp size={17} />
-                Open summary file
-                <input
-                  type="file"
-                  className="sr-only"
-                  autoComplete="off"
-                  accept=".qlens.json"
-                  onChange={(ev) => {
-                    const file = ev.currentTarget.files?.[0];
-                    ev.currentTarget.value = "";
-                    if (file) open(file);
-                  }}
-                />
-              </label>
-              <a
-                className="home-text-link"
-                download="example.qlens.json"
-                href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(example, null, 2))}`}
-              >
-                <FileDown size={16} />
-                Sample file
-              </a>
+              <Button asChild size="lg" className="ts-button">
+                <label>
+                  <FileUp size={17} />
+                  Open summary file
+                  <input
+                    type="file"
+                    className="sr-only"
+                    autoComplete="off"
+                    accept=".qlens.json"
+                    onChange={(ev) => {
+                      const file = ev.currentTarget.files?.[0];
+                      ev.currentTarget.value = "";
+                      if (file) open(file);
+                    }}
+                  />
+                </label>
+              </Button>
+              <Button asChild variant="link" className="home-text-link">
+                <a
+                  download="example.qlens.json"
+                  href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(example, null, 2))}`}
+                >
+                  <FileDown size={16} />
+                  Sample file
+                </a>
+              </Button>
             </div>
             <p>
               Opening a file replaces this review. A local worker checks the file and discards it.
@@ -525,9 +529,9 @@ export function WalletAnalysis({
               Explore an example transfer into Ironwood. Opening it clears this review and starts
               with fictional balances.
             </p>
-            <button type="button" className="home-text-link" onClick={openMigration}>
+            <Button variant="link" className="home-text-link" onClick={openMigration}>
               Open migration simulator <ArrowRight size={17} />
-            </button>
+            </Button>
             <p>Rules reviewed on 28 December 2026. A later upgrade could change what’s possible.</p>
             {standalone ? (
               <p>

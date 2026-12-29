@@ -118,7 +118,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    if (width <= 768) await button(page, "Open menu").click();
+    if (width <= 1030) await button(page, "Open menu").click();
     await page.getByRole("navigation").getByRole("link", { name: "Your session" }).click();
     await expect(page.locator("#session-title")).toBeInViewport();
     await page.getByRole("link", { name: "Back to top" }).click();

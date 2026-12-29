@@ -36,8 +36,7 @@
 .lab-group>div,.lab-form label,.lab-buttons{display:flex;align-items:center;gap:12px}
 .lab-group>div{gap:4px;}
 .lab-form label{flex:1;min-width:0;justify-content:space-between;margin-block:6px;color:var(--body);font-weight:480}
-.lab-form select{background:var(--field);border:1px solid var(--control);border-radius:8px;padding:10px;width:65%;min-height:46px;color:var(--text);font:inherit;text-overflow:ellipsis;cursor:pointer}
-.lab-form select:hover{border-color:var(--muted)}
+.lab-form select{width:65%;min-height:46px;font:inherit;text-overflow:ellipsis}
 .lab-group>div button{justify-content:center;min-width:34px}
 .lab-group+.lab-group{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .lab small,.resources small{display:block;color:var(--muted);max-width:52ch;font-size:14px;line-height:1.55}
@@ -58,9 +57,11 @@
 .resources{min-height:100vh}
 .resources .resource-intro{padding-block:clamp(36px,6.6vw,112px);align-items:end}
 .resource-intro h1{font-size:clamp(62px,6.9vw,114px);font-weight:570;line-height:.98;letter-spacing:-.037em}
-.resource-intro h1 span{color:var(--tint)}
-.resource-intro>div{width:37%;font-size:clamp(17px,1.34vw,23px)}
+.resource-intro h1 span{color:var(--tint);background:var(--headline-fill);background-clip:text;-webkit-text-fill-color:transparent}
+@media (forced-colors:active){.resource-intro h1 span{-webkit-text-fill-color:currentColor}}
+.resource-intro>div:last-child{width:37%;font-size:clamp(17px,1.34vw,23px)}
 .resources .lab-link{font-size:16px}
+.resources .resource-intro p{margin:0}
 .resources :focus:not(:focus-visible),.compare:focus:not(:focus-visible){outline:none}
 .resources [tabindex]{scroll-margin-top:24px}
 .resources .resource-spread,.resources .resource-migration{margin-top:var(--section);padding-top:calc(var(--section)*.68);border-top:1px solid var(--line)}
@@ -92,8 +93,8 @@
  .compare-head,.resources .resource-intro{align-items:start;flex-direction:column;gap:16px}
  .resource-intro h1{font-size:clamp(42px,11vw,74px)}
  .resources .resource-spread{gap:30px}
- .resource-intro>div{width:auto}
- .resources .home-width:not(.site-header){max-width:620px}
+ .resource-intro>div:last-child{width:auto}
+ .resources main.home-width{max-width:620px}
  .sim-footer{flex-wrap:wrap;row-gap:12px}
  .lab-buttons{gap:12px}
 }

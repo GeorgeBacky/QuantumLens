@@ -109,6 +109,7 @@ test("wallet guide and developer tools fit small screens and keep simulator inpu
   }
   await amount.fill("0.02347189");
   for (const name of ["Developers", "Check wallet support and pool migrations"]) {
+    if (name === "Developers") await page.getByRole("button", { name: "Open menu" }).click();
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       name === "Developers" ? "developers" : "readiness",

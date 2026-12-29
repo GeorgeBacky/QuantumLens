@@ -12,9 +12,10 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { analyze } from "@/lib/analysis";
 import { Button } from "./ui/button";
+import { NativeSelect } from "./ui/input";
 
 const pools: Record<Pool, string> = {
   unknown: "I don’t know",
@@ -192,6 +193,7 @@ export function ProposalLab({
   initial?: Proposal;
   developer?: boolean;
 }) {
+  const formId = useId();
   const [summary, edit] = useState(initial);
   const [pinned, pin] = useState(baseline);
   const current = useAssessment(summary);
@@ -212,11 +214,14 @@ export function ProposalLab({
             <div className="lab-group" key={key}>
               {rows.map((pool, i) => {
                 const title = `${name} ${i + 1}`;
+                const id = `${formId}-${key}-${i}`;
                 return (
                   <div key={title}>
-                    <label>
+                    <label htmlFor={id}>
                       {title}
-                      <select
+                      <NativeSelect
+                        id={id}
+                        className="h-auto"
                         aria-label={title}
                         autoComplete="off"
                         value={pool}
@@ -234,11 +239,12 @@ export function ProposalLab({
                             {label}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </label>
                     {rows.length > (key === "change" ? 0 : 1) && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         aria-label={`Remove ${title}`}
                         onClick={() =>
                           update(
@@ -248,16 +254,16 @@ export function ProposalLab({
                         }
                       >
                         <X size={17} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 );
               })}
               {rows.length < 6 && (
-                <button type="button" onClick={() => update(key, [...rows, "unknown"])}>
+                <Button variant="link" onClick={() => update(key, [...rows, "unknown"])}>
                   <Plus size={16} />
                   Add {name.toLowerCase()}
-                </button>
+                </Button>
               )}
             </div>
           );
@@ -275,15 +281,15 @@ export function ProposalLab({
             <Columns2 size={17} />
             Set as reference
           </Button>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={() => {
               edit(initial);
               pin(baseline);
             }}
           >
             <RotateCcw size={15} /> Reset
-          </button>
+          </Button>
         </div>
       </div>
       <div className="lab-output" aria-live="polite" aria-busy={current === undefined}>
@@ -364,9 +370,9 @@ export function Compare({
           </p>
         </>
       )}
-      <button type="button" id="wallet-link" className="lab-link" onClick={openWallet}>
+      <Button variant="link" id="wallet-link" className="lab-link" onClick={openWallet}>
         Check wallet support and pool migrations <ArrowUpRight size={16} />
-      </button>
+      </Button>
     </div>
   );
 }

@@ -29,10 +29,7 @@
 .height-row strong,.network-stats dd,.chart-reading strong,.pool-wheel b{display:block;font-weight:540;line-height:1.14;letter-spacing:-.039em}
 .height-row strong{font-size:clamp(37px,3.3vw,54px);margin-top:6px}
 .feed-controls{gap:9px;margin-bottom:3px}
-.feed-controls button,.more-blocks {min-height:44px;justify-content:center;gap:8px;border:1px solid #ffffff32;font-weight:490;font-size:14px;padding:0 15px;border-radius:10px;background:#ffffff05;color:#ededee}
-.feed-controls button+button{width:44px;padding:0}
 .feed-controls button:hover,.more-blocks:hover,.net-switch button:hover{border-color:var(--accent);color:var(--accent)}
-.feed-controls button:disabled{opacity:.55}
 .net-time,.net-caption,.net-scale,.net-axis,.chart-reading time{font-size:14px;color:#a6a6af}
 .net-time{margin-top:12px}
 .net-notice{margin:0 0 24px;color:var(--gold);padding-left:16px;border-left:2px solid currentColor}
@@ -161,8 +158,6 @@
  .net-table th i{margin-right:5px;height:7px;width:7px}
 }
 @media(max-width:374px){
- .network-page .site-header .nav-launch{display:inline-flex}
- .network-page .site-header .brand{font-size:17px}
  .chart-reading strong{font-size:26px;margin-top:9px}
  .network-page .home-width{width:calc(100% - 32px)}
  .height-row{gap:7px}

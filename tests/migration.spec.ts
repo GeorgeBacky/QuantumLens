@@ -104,9 +104,11 @@ for (const offline of [false, true]) {
     await page.goto(offline ? file : "/simulator/");
     const calls = await disconnect(page);
     const draft = page.getByLabel("Amount (optional)");
-    const open = button(page, "Migration simulator");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const tools = nav.getByRole("button", { name: "Tools", exact: true });
     await draft.fill("0.06759124");
-    await open.press("Enter");
+    await tools.press("Enter");
+    await nav.getByRole("button", { name: "Migration simulator", exact: true }).press("Enter");
     await expect(page).toHaveURL(migration);
     await expectExample(page);
     await expect(page.getByRole("main")).not.toContainText("06759124");
@@ -116,7 +118,7 @@ for (const offline of [false, true]) {
     expect(JSON.stringify(await historyEntry(page))).not.toMatch(/06759124|23456789|23452789/);
     await button(page, "Back to simulator").click();
     await expect(draft).toHaveValue("0.06759124");
-    await expect(open).toBeFocused();
+    await expect(tools).toBeFocused();
     await page.goForward();
     await expectExample(page);
     expect(calls).toEqual([]);

@@ -74,11 +74,25 @@ for (const offline of [false, true])
       expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([
         0, 0,
       ]);
-    await page.getByRole("button", { name: "Wallet readiness", exact: true }).click();
-    await expect(page.getByLabel("Sync complete")).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const launch = page.locator("header").getByRole("button", { name: "Open simulator" });
+    const readiness = offline ? /#readiness$/ : /\/readiness\/$/;
+    await nav.getByRole("button", { name: "Tools", exact: true }).click();
+    await nav.getByRole("button", { name: "Wallet readiness", exact: true }).click();
+    await expect(page).toHaveURL(readiness);
+    await expect(launch).toBeVisible();
+    const sync = page.getByRole("combobox", { name: "Sync complete" });
+    await sync.selectOption("yes");
     await page.goBack();
+    await expect(page).toHaveURL(original);
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(launch).toBeVisible();
     await expect(report).toHaveCount(0);
     await expect(radio(page, "Transparent", "Unsure")).toBeChecked();
+    await page.goForward();
+    await expect(page).toHaveURL(readiness);
+    await expect(sync).toHaveValue("unknown");
+    await expect(launch).toBeVisible();
     expect(calls).toEqual([]);
   });
 test("unsafe files fail closed and neither filename nor contents are displayed", async ({
@@ -150,7 +164,9 @@ test("returning from wallet tools preserves the simulator draft and drops the wa
   await page.goto("/simulator/");
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Amount (optional)").fill("0.04258612");
-  await page.getByRole("button", { name: "Analyze wallet pools" }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("button", { name: "Tools", exact: true }).click();
+  await nav.getByRole("button", { name: "Wallet analysis", exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/$/);
   await page.getByRole("button", { name: "Try an example" }).click();
   await expect(page.locator("#wallet-report")).toBeVisible();
@@ -163,7 +179,11 @@ test("returning from wallet tools preserves the simulator draft and drops the wa
 });
 test("the homepage links to a standalone wallet page with keyboard controls", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("navigation").getByRole("link", { name: "Wallet", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const tools = nav.getByRole("button", { name: "Tools", exact: true });
+  await expect(tools).toBeEnabled();
+  await tools.press("Enter");
+  await nav.getByRole("link", { name: "Wallet analysis", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/wallet\/$/);
   await page.getByRole("button", { name: "Start review" }).press("Enter");
   await radio(page, "Sync complete", "Unsure").press("ArrowLeft");

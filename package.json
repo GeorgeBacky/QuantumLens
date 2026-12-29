@@ -17,7 +17,7 @@
     "demo:wallet": "node packages/core/examples/wallet.mjs && node scripts/cargo.mjs run --quiet --locked --example wallet",
     "demo:pools": "node packages/core/examples/pools.mjs",
     "demo:migration": "node packages/core/examples/migration.mjs",
-    "test:cross": "playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts tests/migration.spec.ts --browser=firefox && playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts tests/migration.spec.ts --browser=webkit",
+    "test:cross": "playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts tests/migration.spec.ts tests/navigation.spec.ts --browser=firefox && playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts tests/migration.spec.ts tests/navigation.spec.ts --browser=webkit",
     "test": "turbo run test && node --test scripts/monitor.test.mjs scripts/network.test.mjs",
     "monitor": "node scripts/monitor.mjs",
     "test:e2e": "pnpm build && playwright test",

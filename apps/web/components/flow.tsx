@@ -178,6 +178,7 @@ export function Flow({ report, pending }: { report: Route; pending: boolean }) {
         <Dialog.Trigger asChild>
           <Button
             variant="ghost"
+            size="icon"
             aria-label="Expand transaction flow"
             title="Expand transaction flow"
             className="expand"
@@ -194,7 +195,7 @@ export function Flow({ report, pending }: { report: Route; pending: boolean }) {
               {endpoints[report.to].label}.
             </Dialog.Description>
             <Dialog.Close asChild>
-              <Button variant="ghost" aria-label="Close dialog" className="close">
+              <Button variant="ghost" size="icon" aria-label="Close dialog" className="close">
                 <X size={20} />
               </Button>
             </Dialog.Close>

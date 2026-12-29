@@ -28,29 +28,10 @@
   letter-spacing: -0.043em;
   text-wrap: balance;
 }
-.site-header .nav-launch {
-  display: inline-flex;
-  align-items: center;
-}
 .example-link:hover,
 .home-footer a:hover {
   color: var(--tint);
 }
-.nav-launch {
-  white-space: nowrap;
-  padding: 0 18px;
-  min-height: 44px;
-  gap: 12px;
-  border: 1px solid #ffffff3d;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 535;
-  background: #ffffff04;
-}
-.nav-launch svg {
-  color: var(--tint);
-}
-.nav-launch:hover,
 .pause-coin:hover {
   background: #ffffff0f;
   border-color: #ffffff66;
@@ -106,7 +87,6 @@
   margin-top: clamp(30px, 2.8vw, 46px);
   gap: clamp(23px, 2.45vw, 42px);
 }
-.ts-button,
 .example-link,
 .home-text-link {
   display: inline-flex;
@@ -119,18 +99,13 @@
   min-height: 48px;
 }
 .ts-button {
-  background: var(--action-fill);
   min-height: clamp(54px, 4.12vw, 66px);
   padding: 12px clamp(23px, 2vw, 33px);
   gap: 18px;
-  border-radius: 11px;
-  font-weight: 620;
-  color: #1b1304;
-  box-shadow: inset 0 1px 0 #ffffff60;
+  font-size: clamp(15px, 1.14vw, 18px);
 }
 .ts-button:hover {
   transform: translateY(-2px);
-  background: #ffd479;
 }
 .ts-button:active {
   transform: scale(0.975);
@@ -609,21 +584,7 @@
     gap: 6%;
   }
 }
-@media (max-width: 910px) {
-  .site-header .nav-launch {
-    margin-left: auto;
-  }
-}
 @media (max-width: 760px) {
-  .site-header .nav-launch {
-    font-size: 13px;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 12px;
-  }
-  .nav-launch svg {
-    width: 15px;
-  }
   .home-hero {
     grid-template-columns: 1fr;
     min-height: 0;
@@ -753,12 +714,6 @@
   }
 }
 @media (max-width: 480px) {
-  .nav-verb {
-    display: none;
-  }
-  .nav-launch > span {
-    text-transform: capitalize;
-  }
   .home-end > svg {
     opacity: 0.55;
   }
@@ -792,16 +747,6 @@
   }
 }
 @media (max-width: 389px) {
-  .nav-launch {
-    font-size: 12px;
-  }
-  .site-header .nav-launch {
-    padding-inline: 9px;
-    font-size: 12px;
-  }
-  .site-header .nav-launch svg {
-    display: none;
-  }
   .hero-actions {
     gap: 12px;
   }
@@ -826,9 +771,6 @@
   }
 }
 @media (max-width: 355px) {
-  .site-header .nav-launch {
-    display: none;
-  }
   .hero-message h1 {
     font-size: 14vw;
   }
@@ -848,7 +790,6 @@
     -webkit-text-fill-color: currentColor;
   }
   .ts-button,
-  .nav-launch,
   .pause-coin {
     border: 1px solid ButtonText;
   }

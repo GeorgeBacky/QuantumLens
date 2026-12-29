@@ -27,6 +27,7 @@ import { hasChanges, useSession } from "@/lib/session";
 import { Brand } from "./brand";
 import { HeroArt } from "./home/hero-art";
 import { ToolHeader } from "./tool-header";
+import { Button } from "./ui/button";
 
 const chapters = [
   ["data", "Your data"],
@@ -164,10 +165,10 @@ function LocalCheck() {
           </p>
         )}
       </div>
-      <button className="ts-button" type="button" onClick={run} disabled={result === "running"}>
+      <Button size="lg" className="ts-button" onClick={run} disabled={result === "running"}>
         <span>{done ? "Run again" : result === "running" ? "Running…" : "Run sample"}</span>
         {done ? <RotateCcw size={17} /> : <ArrowRight size={18} />}
-      </button>
+      </Button>
       <p className="small-print">This uses example data and leaves your payment untouched.</p>
       {blocking !== undefined && (
         <div className="policy-check" data-active={blocking}>
@@ -231,10 +232,12 @@ function SessionControls({ active }: { active?: ActiveSession }) {
             </button>
           </>
         ) : (
-          <a className="ts-button" href="/simulator/">
-            <span>Open simulator</span>
-            <ArrowRight size={18} />
-          </a>
+          <Button asChild size="lg" className="ts-button">
+            <a href="/simulator/">
+              <span>Open simulator</span>
+              <ArrowRight size={18} />
+            </a>
+          </Button>
         )}
       </div>
     </section>
@@ -248,27 +251,34 @@ function Chapter({
   active,
   children,
   className,
+  primary,
 }: {
   id: string;
   active?: ActiveSession;
   children: ReactNode;
   className?: string;
+  primary?: boolean;
 }) {
-  if (!active)
-    return (
-      <a className={className} href={`#${id}`}>
-        {children}
-      </a>
-    );
   function jump() {
     const target = document.getElementById(id);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView();
   }
-  return (
+  const control = active ? (
     <button type="button" className={className} onClick={jump}>
       {children}
     </button>
+  ) : (
+    <a className={className} href={`#${id}`}>
+      {children}
+    </a>
+  );
+  return primary ? (
+    <Button asChild size="lg" className="ts-button">
+      {control}
+    </Button>
+  ) : (
+    control
   );
 }
 
@@ -307,7 +317,7 @@ export function PrivacyCenter({ active }: { active?: ActiveSession }) {
                 : "QuantumLens checks Zcash addresses and amounts in this tab. The website host can see your visit. Your entries stay on your device."}
             </p>
             <div className="hero-actions">
-              <Chapter className="ts-button" id="data" active={active}>
+              <Chapter primary id="data" active={active}>
                 <span>Follow your data</span>
                 <ArrowDown size={19} />
               </Chapter>

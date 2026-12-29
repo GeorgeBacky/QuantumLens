@@ -8,6 +8,8 @@ import { analyze } from "@/lib/analysis";
 import { Brand } from "./brand";
 import { ProposalLab } from "./proposal";
 import { ToolHeader } from "./tool-header";
+import { Button } from "./ui/button";
+import { NativeSelect } from "./ui/input";
 
 const fields = {
   synced: "Sync complete",
@@ -80,9 +82,11 @@ function Checklist() {
           Your wallet
         </h3>
         {(Object.keys(fields) as (keyof WalletChecks)[]).map((k) => (
-          <label key={k}>
+          <label key={k} htmlFor={`wallet-check-${k}`}>
             {fields[k]}
-            <select
+            <NativeSelect
+              className="h-auto"
+              id={`wallet-check-${k}`}
               autoComplete="off"
               value={checks[k] === null ? "unknown" : checks[k] ? "yes" : "no"}
               onChange={(event) => {
@@ -93,12 +97,12 @@ function Checklist() {
               <option value="unknown">I don’t know</option>
               <option value="yes">Yes</option>
               <option value="no">No</option>
-            </select>
+            </NativeSelect>
           </label>
         ))}
-        <button type="button" onClick={() => set(blank)}>
+        <Button variant="link" onClick={() => set(blank)}>
           <RotateCcw size={15} /> Reset checks
-        </button>
+        </Button>
       </div>
       <div className="lab-output" aria-live="polite">
         <h3>What to check next</h3>
@@ -139,6 +143,9 @@ export function Resources({
     : ["Wallet check", "Compatibility", "Migration"];
   return (
     <div className="landing tool-page resources" id="resource-top" tabIndex={-1}>
+      <button type="button" className="skip-link" onClick={() => go("resource-title")}>
+        Skip to content
+      </button>
       <ToolHeader back={back} returning={returning} standalone={standalone}>
         {links.map((title, i) => (
           <button type="button" key={title} onClick={() => go(`resource-${i}`)}>
@@ -148,21 +155,34 @@ export function Resources({
       </ToolHeader>
       <main className="home-width">
         <div className="resource-intro">
-          <h1 className="ts-title" tabIndex={-1} id="resource-title">
-            {developer ? "Privacy checks" : "Wallet"}
-            <br />
-            <span>{developer ? "for developers." : "readiness."}</span>
-          </h1>
+          <div>
+            <div className="pc-name">
+              {developer ? (
+                <>
+                  <CodeXml size={18} /> Developer SDK
+                </>
+              ) : (
+                <>
+                  <Wallet size={18} /> No wallet connection
+                </>
+              )}
+            </div>
+            <h1 className="ts-title" tabIndex={-1} id="resource-title">
+              {developer ? "Privacy checks" : "Wallet"}
+              <br />
+              <span>{developer ? "for developers." : "readiness."}</span>
+            </h1>
+          </div>
           <div>
             <p>
               {developer
-                ? "See what a wallet can tell its user before a payment is signed. Change the example to inspect the local SDK response."
-                : "Check the features your wallet supports and see what moving funds between shielded pools can reveal. No wallet connection required."}
+                ? "Edit a sample payment and see what the SDK tells your wallet before you sign."
+                : "Check which privacy features your wallet supports and what a transfer between pools could reveal."}
             </p>
-            <button type="button" className="lab-link" onClick={() => go("resource-0")}>
+            <Button className="ts-button mt-6" size="lg" onClick={() => go("resource-0")}>
               {developer ? "Try the SDK" : "Check my wallet"}
               <ArrowDown size={17} />
-            </button>
+            </Button>
           </div>
         </div>
         <div id="resource-0" tabIndex={-1}>

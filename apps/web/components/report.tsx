@@ -19,6 +19,7 @@ import {
 import { motion } from "motion/react";
 import type { Ref } from "react";
 import { endpoints, hasChanges, useSession } from "@/lib/session";
+import { Button } from "./ui/button";
 
 const labels = { hidden: "Hidden", public: "Public", inferable: "Inferable" };
 export const reportRows = [
@@ -164,9 +165,9 @@ export function Report({
             <PencilLine size={28} />
             <h3>Your payment has changed</h3>
             <p>Choose “Simulate transaction” to see what the new payment would reveal.</p>
-            <button type="button" onClick={onUndo}>
+            <Button variant="link" onClick={onUndo}>
               <Undo2 size={16} /> Undo changes
-            </button>
+            </Button>
           </div>
           <details className="previous">
             <summary>
@@ -203,10 +204,10 @@ export function Report({
           <Findings report={report} />
         </motion.div>
       )}
-      <button className="edit-payment" type="button" onClick={onEdit}>
+      <Button variant="link" className="edit-payment" onClick={onEdit}>
         Edit payment
         <ArrowUp size={16} />
-      </button>
+      </Button>
     </section>
   );
 }

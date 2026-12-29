@@ -22,6 +22,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
 import { HeroArt } from "@/components/home/hero-art";
 import { ToolHeader } from "@/components/tool-header";
+import { Button } from "@/components/ui/button";
 import { poolNames, type Snapshot } from "@/lib/network";
 import { useNetworkFeed } from "./feed";
 import { Upgrades } from "./upgrades";
@@ -341,8 +342,8 @@ function Blocks({ blocks }: { blocks: Snapshot["blocks"] }) {
         </tbody>
       </table>
       {blocks.length > 5 && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
           aria-expanded={expanded}
           className="more-blocks"
           onClick={() => setExpanded(!expanded)}
@@ -356,7 +357,7 @@ function Blocks({ blocks }: { blocks: Snapshot["blocks"] }) {
               Show all {blocks.length} blocks <ChevronDown size={17} />
             </>
           )}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -402,7 +403,7 @@ export function NetworkDashboard() {
       <a href="#overview" className="skip-link">
         Skip to content
       </a>
-      <ToolHeader>
+      <ToolHeader current="network">
         <a href="#flows">Flows</a>
         <a href="#pools">Pools</a>
         <a href="#upgrades">Upgrades</a>
@@ -432,19 +433,20 @@ export function NetworkDashboard() {
                 <strong data-testid="height">{display(data?.height)}</strong>
               </div>
               <div className="feed-controls">
-                <button type="button" onClick={toggle}>
+                <Button variant="outline" onClick={toggle}>
                   {paused ? <Play size={16} /> : <Pause size={16} />}
                   {paused ? "Resume updates" : "Pause updates"}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
                   aria-label="Refresh data"
                   title="Refresh data"
                   disabled={loading}
                   onClick={() => void refresh()}
                 >
                   <RefreshCw size={17} />
-                </button>
+                </Button>
               </div>
             </div>
             <div className="net-time">

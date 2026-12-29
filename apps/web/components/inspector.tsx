@@ -27,6 +27,7 @@ import { ScanArt } from "./scan-art";
 import type { PreviewRoute } from "./setup";
 import { ToolHeader } from "./tool-header";
 import { Button } from "./ui/button";
+import { Textarea } from "./ui/input";
 
 type Apply = (route: PreviewRoute) => void;
 
@@ -224,9 +225,9 @@ function OptionDetails({ info, from }: { info: AddressInspection; from: Endpoint
             These examples assume one recipient, no other public outputs and no transfers between
             shielded pools. Your wallet may build a different transaction.
           </p>
-          <button type="button" className="pc-link" onClick={() => jump("comparison")}>
+          <Button variant="link" className="pc-link" onClick={() => jump("comparison")}>
             <ArrowUp size={17} /> Compare again
-          </button>
+          </Button>
         </div>
         <div className="inspect-options">
           {info.options.map((option) => (
@@ -428,12 +429,12 @@ export function Inspector({
                   </label>
                 )}
                 {input && (
-                  <button type="button" disabled={busy} onClick={checkAnother}>
+                  <Button variant="link" size="sm" disabled={busy} onClick={checkAnother}>
                     Clear
-                  </button>
+                  </Button>
                 )}
               </div>
-              <textarea
+              <Textarea
                 id="address"
                 ref={address}
                 className="control"
@@ -467,19 +468,23 @@ export function Inspector({
               )}
               <div id="address-help">Never enter a seed phrase, private key or viewing key.</div>
               <div className="hero-actions">
-                <button
-                  type="button"
+                <Button
+                  size="lg"
                   className="ts-button"
                   onClick={() => inspect()}
                   disabled={busy || !input.trim()}
                 >
                   <ScanLine size={19} />
                   {busy ? "Inspecting…" : "Inspect address"}
-                </button>
+                </Button>
                 {showResults && (
-                  <button type="button" className="example-link" onClick={() => jump("comparison")}>
+                  <Button
+                    variant="link"
+                    className="example-link"
+                    onClick={() => jump("comparison")}
+                  >
                     {example ? "Try an example" : "View result"} <ArrowDown size={17} />
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -512,10 +517,10 @@ export function Inspector({
                 </div>
                 <h2 id="result-title">{formats[result.format]}</h2>
                 {!result.limitation && <p>{summary(result)}</p>}
-                <button type="button" className="pc-link" onClick={checkAnother}>
+                <Button variant="link" className="pc-link" onClick={checkAnother}>
                   <RotateCcw size={16} />
                   Check another
-                </button>
+                </Button>
               </div>
               {result.limitation ? (
                 <div className="inspect-limited">

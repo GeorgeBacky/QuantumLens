@@ -32,44 +32,6 @@
 .theme {
   margin-right: -10px;
 }
-.btn {
-  min-height: 42px;
-  padding: 0 15px;
-  font-size: 14px;
-  letter-spacing: -0.012em;
-}
-.btn-primary {
-  background: var(--action-fill);
-  color: #131208;
-  font-size: 16px;
-  font-weight: 610;
-  min-height: 52px;
-  gap: 16px;
-}
-.btn-outline {
-  border: 1px solid var(--control);
-  color: var(--body);
-  background: var(--panel);
-}
-.btn-ghost {
-  color: var(--muted);
-  padding: 0 10px;
-}
-.btn-ghost:hover,
-.btn-outline:hover {
-  background: var(--raised);
-  color: var(--text);
-  transform: translateY(-1px);
-}
-.btn-primary:hover {
-  background: #ffd273;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px #fbc34312;
-}
-.btn:active,
-.btn-primary:active {
-  transform: translateY(1px) scale(0.99);
-}
 
 #simulator {
   --space: clamp(22px, 2.1vw, 36px);
@@ -331,17 +293,6 @@
 .currency {
   gap: 6px;
 }
-.currency input {
-  flex: 1;
-  min-width: 0;
-  outline: none;
-  height: 50px;
-  font-variant-numeric: tabular-nums;
-}
-.currency input:focus-visible {
-  color: var(--accent);
-  caret-color: var(--accent);
-}
 .currency span {
   font-size: 14px;
   font-weight: 540;
@@ -374,11 +325,6 @@
   line-height: 20px;
 }
 
-.currency input {
-  font-size: 18px;
-  font-weight: 520;
-  letter-spacing: -0.015em;
-}
 .report-state {
   color: var(--muted);
   font-size: 13px;
@@ -949,9 +895,6 @@ details[open] > summary .caret {
   }
 }
 @media (min-width: 821px) and (max-height: 785px) {
-  .site-header.frame {
-    height: 74px;
-  }
   #simulator {
     --rhythm: 14px;
   }

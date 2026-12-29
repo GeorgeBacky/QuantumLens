@@ -13,14 +13,6 @@
 .tool-page * {
   scroll-margin-top: 12px;
 }
-.tool-page .site-header .nav-launch {
-  display: inline-flex;
-  border-color: var(--control);
-  color: var(--text);
-}
-.tool-page .nav-launch:hover {
-  border-color: var(--tint);
-}
 .tool-page .hero-message {
   padding-top: 20px;
 }
@@ -437,16 +429,6 @@
   }
   .tool-page .hero-actions :is(a,button) {
     font-size:13px;
-  }
-  .tool-page .site-header .nav-launch {
-    padding-inline:8px;
-    font-size:12px;
-  }
-  .tool-page .brand {
-    font-size:17px;
-  }
-  .tool-page .site-header {
-    gap:8px;
   }
   .local-check {
     padding:18px;

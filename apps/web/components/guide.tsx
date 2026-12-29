@@ -19,6 +19,7 @@ import { Brand } from "./brand";
 import { EndpointIcon, PaymentFlow } from "./flow";
 import { explanation, explanations, reportRows, Status, verdict } from "./report";
 import { ToolHeader } from "./tool-header";
+import { Button } from "./ui/button";
 
 type Lesson = keyof typeof examples;
 type Example = (typeof examples)[Lesson];
@@ -192,9 +193,9 @@ export function Guide({
             </div>
           </div>
           <div className="hero-actions">
-            <button type="button" className="ts-button" onClick={() => jump("guide-report")}>
+            <Button size="lg" className="ts-button" onClick={() => jump("guide-report")}>
               Read the report <ArrowDown size={18} />
-            </button>
+            </Button>
             <button type="button" className="example-link" onClick={() => jump("guide-check")}>
               Test yourself
             </button>
@@ -245,7 +246,7 @@ export function Guide({
               Choose the sending and receiving address types, enter an optional amount, then select
               “Simulate transaction”. No wallet connection or funds are needed.
             </p>
-            <button type="button" className="ts-button" onClick={openExample ?? back}>
+            <Button size="lg" className="ts-button" onClick={openExample ?? back}>
               {openExample ? (
                 <>
                   Open this example <ArrowRight size={18} />
@@ -255,7 +256,7 @@ export function Guide({
                   <ArrowLeft size={18} /> Back to simulator
                 </>
               )}
-            </button>
+            </Button>
           </div>
           <div className="guide-notes">
             <h3>

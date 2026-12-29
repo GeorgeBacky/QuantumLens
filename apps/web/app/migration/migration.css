@@ -116,38 +116,12 @@
   font-weight: 510;
   color: var(--text);
 }
-.migration-input :is(input, select) {
-  width: 100%;
-  height: 52px;
-  min-width: 0;
-  border: 1px solid var(--control);
-  background: var(--field);
-  border-radius: 10px;
-  padding-inline: 14px 52px;
-  font-variant-numeric: tabular-nums;
-  caret-color: var(--accent);
-}
-.migration-input select {
-  appearance: none;
-  cursor: pointer;
-  padding-right: 35px;
-}
 .migration-input > :is(span, svg) {
   position: absolute;
   right: 13px;
   pointer-events: none;
   color: var(--muted);
   font-size: 13px;
-}
-.migration-input :is(input, select):hover {
-  border-color: var(--faint);
-}
-.migration-input :is(input, select):focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.migration-input input[aria-invalid="true"] {
-  border-color: var(--alert);
 }
 .migration-destination {
   color: var(--mint);

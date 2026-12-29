@@ -1,27 +1,18 @@
 "use client";
-import {
-  ArrowDown,
-  ArrowRightLeft,
-  BookOpen,
-  Fingerprint,
-  LockKeyhole,
-  Moon,
-  Sun,
-  Wallet,
-} from "lucide-react";
+import { ArrowDown, BookOpen, Fingerprint, LockKeyhole, Moon, Sun } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { Brand } from "@/components/brand";
 import { Flow } from "@/components/flow";
 import { Guide } from "@/components/guide";
 import { Inspector } from "@/components/inspector";
-import { Menu } from "@/components/menu";
 import { Migration } from "@/components/migration";
 import { PrivacyCenter } from "@/components/privacy-center";
 import { Compare } from "@/components/proposal";
 import { Report } from "@/components/report";
 import { Resources } from "@/components/resources";
 import { type PreviewRoute, Setup } from "@/components/setup";
+import { SiteHeader } from "@/components/site-header";
+import { ToolNavigation } from "@/components/tool-header";
 import { Button } from "@/components/ui/button";
 import { WalletAnalysis } from "@/components/wallet-analysis";
 import { examples } from "@/generated/examples";
@@ -58,7 +49,9 @@ export default function Simulator({
 }) {
   const [lesson, setLesson] = useState<keyof typeof examples>("shielding");
   const [page, setPage] = useState<Page>(initialPage);
-  const [returning, setReturning] = useState(false);
+  const [depth, setDepth] = useState(0);
+  const maxDepth = useRef(0);
+  const returning = depth > 0;
   const firstView = useRef(true);
   const pending = useRef<PreviewRoute | null>(null);
   const [light, setLight] = useState(false);
@@ -129,21 +122,22 @@ export default function Simulator({
   }, [light]);
   // Page changes are local, even on file://. Never put inputs or results in history.
   function openPage(target: Tool, trigger: string) {
+    if (page === target) return;
     if (target === "guide") setLesson("shielding");
-    position.current = { top: window.scrollY, trigger, reading: 0 };
+    if (page === "simulator") {
+      position.current = { top: window.scrollY, trigger, reading: 0 };
+    } else if (position.current) {
+      position.current.reading = 0;
+    }
+    // Browser Back follows each tool. The simulator shortcut returns in one go.
+    const nextDepth = page === "simulator" || returning ? depth + 1 : 0;
     window.history.pushState(
-      { fromSimulator: true },
+      nextDepth ? { simulatorDepth: nextDepth } : null,
       "",
       standalone ? `#${target}` : `/${target}/`,
     );
-    setReturning(true);
-    setPage(target);
-  }
-  function switchWalletPage(target: "wallet" | "readiness" | "migration") {
-    const url = standalone ? `#${target}` : `/${target}/`;
-    // Discard tool inputs on exit. Preserve the simulator's single Back step.
-    if (returning) window.history.replaceState({ fromSimulator: true }, "", url);
-    else window.history.pushState(null, "", url);
+    maxDepth.current = nextDepth;
+    setDepth(nextDepth);
     setPage(target);
   }
   useEffect(() => {
@@ -155,9 +149,16 @@ export default function Simulator({
         ? "inspector"
         : (tools.find((tool) => (standalone ? hash === `#${tool}` : pathname === `/${tool}/`)) ??
           "simulator");
+      const distance = window.history.state?.simulatorDepth;
+      const inSession =
+        next !== "simulator" &&
+        position.current &&
+        Number.isSafeInteger(distance) &&
+        distance > 0 &&
+        distance <= maxDepth.current;
+      setDepth(inSession ? distance : 0);
       if (next !== "simulator") {
-        if (!window.history.state?.fromSimulator) position.current = null;
-        setReturning(Boolean(position.current));
+        if (!inSession) position.current = null;
       } else if (
         position.current &&
         (document.getElementById("privacy-main") || document.getElementById("guide-main"))
@@ -205,17 +206,23 @@ export default function Simulator({
             ? "address"
             : "inspect-title";
       const control = document.getElementById(id);
+      const mobile = document.getElementById("nav-toggle");
       const target = control?.getClientRects().length
         ? control
-        : document.querySelector<HTMLButtonElement>(".site-nav > button");
+        : mobile?.getClientRects().length
+          ? mobile
+          : document.getElementById("nav-tools");
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [page, standalone]);
   function back() {
-    if (returning) window.history.back();
+    if (returning) window.history.go(-depth);
     else {
       window.history.pushState(null, "", standalone ? "#simulator" : "/simulator/");
+      maxDepth.current = 0;
+      position.current = null;
+      setDepth(0);
       setPage("simulator");
     }
   }
@@ -225,125 +232,118 @@ export default function Simulator({
       reveal(report.current);
     else report.current?.focus({ preventScroll: true });
   }
-  if (page === "migration")
-    return <Migration key={session} standalone={standalone} returning={returning} back={back} />;
-  if (page === "wallet")
-    return (
-      <WalletAnalysis
-        key={session}
-        standalone={standalone}
-        back={back}
-        returning={returning}
-        readiness={() => switchWalletPage("readiness")}
-        openMigration={() => switchWalletPage("migration")}
-      />
-    );
-  if (page === "developers" || page === "readiness")
-    return (
-      <Resources
-        developer={page === "developers"}
-        openAnalysis={() => switchWalletPage("wallet")}
-        openMigration={() => switchWalletPage("migration")}
-        standalone={standalone}
-        back={back}
-        returning={returning}
-        key={session + page}
-      />
-    );
-  if (page === "guide")
-    return (
-      <Guide
-        standalone={standalone}
-        returning={returning}
-        back={back}
-        lesson={lesson}
-        select={setLesson}
-        openExample={
-          !returning && !changed && isExample
-            ? () => {
-                useSession.getState().commit(examples[lesson], true);
-                back();
-              }
-            : undefined
-        }
-      />
-    );
-  if (page === "inspector")
-    return (
-      <Inspector
-        key={session}
-        standalone={standalone}
-        returning={returning}
-        back={back}
-        apply={(route) => {
-          setNotice("");
-          pending.current = route;
-          back();
-        }}
-      />
-    );
-  if (page === "privacy")
-    return (
-      <PrivacyCenter
-        active={{
-          standalone,
-          back,
-          clear: () => {
-            clear();
+  function renderTool() {
+    if (page === "migration")
+      return <Migration key={session} standalone={standalone} returning={returning} back={back} />;
+    if (page === "wallet")
+      return (
+        <WalletAnalysis
+          key={session}
+          standalone={standalone}
+          back={back}
+          returning={returning}
+          readiness={() => openPage("readiness", "nav-tools")}
+          openMigration={() => openPage("migration", "nav-tools")}
+        />
+      );
+    if (page === "developers" || page === "readiness")
+      return (
+        <Resources
+          developer={page === "developers"}
+          openAnalysis={() => openPage("wallet", "nav-tools")}
+          openMigration={() => openPage("migration", "nav-tools")}
+          standalone={standalone}
+          back={back}
+          returning={returning}
+          key={session + page}
+        />
+      );
+    if (page === "guide")
+      return (
+        <Guide
+          standalone={standalone}
+          returning={returning}
+          back={back}
+          lesson={lesson}
+          select={setLesson}
+          openExample={
+            !returning && !changed && isExample
+              ? () => {
+                  useSession.getState().commit(examples[lesson], true);
+                  back();
+                }
+              : undefined
+          }
+        />
+      );
+    if (page === "inspector")
+      return (
+        <Inspector
+          key={session}
+          standalone={standalone}
+          returning={returning}
+          back={back}
+          apply={(route) => {
+            setNotice("");
+            pending.current = route;
             back();
-          },
-        }}
-      />
+          }}
+        />
+      );
+    if (page === "privacy")
+      return (
+        <PrivacyCenter
+          active={{
+            standalone,
+            back,
+            clear: () => {
+              clear();
+              back();
+            },
+          }}
+        />
+      );
+  }
+  if (page !== "simulator") {
+    return (
+      <ToolNavigation.Provider value={{ current: page, returning, onNavigate: openPage }}>
+        {renderTool()}
+      </ToolNavigation.Provider>
     );
+  }
   return (
     <MotionConfig reducedMotion="user">
-      <header className="site-header frame">
-        <a className="skip-link" href="#simulator">
-          Skip to content
-        </a>
-        {standalone ? (
-          <Brand />
-        ) : (
-          <a className="inline-flex" href="/" aria-label="QuantumLens home">
-            <Brand />
-          </a>
-        )}
-        <Menu>
-          <button type="button" id="nav-guide" onClick={() => openPage("guide", "nav-guide")}>
-            How it works
-          </button>
-          <button
-            id="nav-inspector"
-            type="button"
-            onClick={() => openPage("inspector", "nav-inspector")}
-          >
-            Address inspector
-          </button>
-          <button type="button" id="nav-privacy" onClick={() => openPage("privacy", "nav-privacy")}>
-            Privacy center
-          </button>
-        </Menu>
-        <div className="actions">
-          <button
-            type="button"
-            id="local-privacy"
-            onClick={() => openPage("privacy", "local-privacy")}
-            className="local"
-            aria-label="Local only"
-          >
-            <i />
-            <span>Local only</span>
-          </button>
-          <Button
-            variant="ghost"
-            className="theme"
-            onClick={() => setLight(!light)}
-            aria-label={light ? "Switch to dark theme" : "Switch to light theme"}
-          >
-            {light ? <Moon size={20} /> : <Sun size={20} />}
-          </Button>
-        </div>
-      </header>
+      <a className="skip-link" href="#simulator">
+        Skip to content
+      </a>
+      <SiteHeader
+        current="simulator"
+        standalone={standalone}
+        onNavigate={openPage}
+        actions={
+          <div className="actions">
+            <button
+              type="button"
+              id="local-privacy"
+              onClick={() => openPage("privacy", "local-privacy")}
+              className="local"
+              aria-label="Local only"
+            >
+              <i />
+              <span>Local only</span>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="theme"
+              onClick={() => setLight(!light)}
+              aria-label={light ? "Switch to dark theme" : "Switch to light theme"}
+            >
+              {light ? <Moon size={20} /> : <Sun size={20} />}
+            </Button>
+          </div>
+        }
+      />
       <main id="simulator" className="frame">
         <div className="intro">
           <div className="intro-copy">
@@ -388,23 +388,6 @@ export default function Simulator({
             <Fingerprint size={18} />
             Privacy Matters.
           </span>
-          <button type="button" id="dev-link" onClick={() => openPage("developers", "dev-link")}>
-            Developers
-          </button>
-          <button
-            type="button"
-            id="analyze-pools"
-            onClick={() => openPage("wallet", "analyze-pools")}
-          >
-            <Wallet size={16} /> Analyze wallet pools
-          </button>
-          <button
-            type="button"
-            id="migration-link"
-            onClick={() => openPage("migration", "migration-link")}
-          >
-            <ArrowRightLeft size={16} /> Migration simulator
-          </button>
           <button
             type="button"
             id="footer-guide"

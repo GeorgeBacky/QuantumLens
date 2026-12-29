@@ -16,6 +16,8 @@ import { analyze } from "@/lib/analysis";
 import { Brand } from "./brand";
 import { MigrationArt } from "./migration-art";
 import { ToolHeader } from "./tool-header";
+import { Button } from "./ui/button";
+import { Input, NativeSelect } from "./ui/input";
 
 const example: MigrationInput = {
   source: "sapling",
@@ -87,8 +89,9 @@ function AmountInput({
     <div data-long={value.length > 8}>
       <label htmlFor={id}>{labels[field]}</label>
       <div className="migration-input">
-        <input
+        <Input
           id={id}
+          className="pr-13 tabular-nums"
           autoComplete="off"
           spellCheck={false}
           inputMode="decimal"
@@ -162,9 +165,9 @@ function Comparison({ result }: { result: Simulation }) {
           </dd>
         </div>
       </dl>
-      <button type="button" className="home-text-link" onClick={() => go("migration-editor")}>
+      <Button variant="link" className="home-text-link" onClick={() => go("migration-editor")}>
         Edit example <ArrowUp size={16} />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -322,16 +325,16 @@ export function Migration({
               No wallet connects and no ZEC moves.
             </p>
             <div className="hero-actions">
-              <button type="button" className="ts-button" onClick={() => go("migration-editor")}>
+              <Button size="lg" className="ts-button" onClick={() => go("migration-editor")}>
                 Try the example <ArrowDown size={18} />
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="link"
                 className="example-link"
                 onClick={() => go("migration-visibility")}
               >
                 <Eye size={19} /> What’s visible?
-              </button>
+              </Button>
             </div>
           </div>
           <MigrationArt />
@@ -350,8 +353,9 @@ export function Migration({
           >
             <div className="migration-form-heading">
               <h2 id="migration-editor-title">Example wallet</h2>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={starting}
                 onClick={() => {
                   setScenario(example);
@@ -359,15 +363,16 @@ export function Migration({
                 }}
               >
                 <RotateCcw size={15} /> Reset example
-              </button>
+              </Button>
             </div>
             <p>Use fictional amounts. This page doesn’t save them.</p>
             <fieldset className="migration-fields" disabled={starting}>
               <div>
                 <label htmlFor="migration-source">Source pool</label>
                 <div className="migration-input">
-                  <select
+                  <NativeSelect
                     id="migration-source"
+                    className="appearance-none pr-[35px]"
                     autoComplete="off"
                     value={scenario.source}
                     onChange={(event) =>
@@ -376,7 +381,7 @@ export function Migration({
                   >
                     <option value="sapling">Sapling</option>
                     <option value="orchard">Orchard</option>
-                  </select>
+                  </NativeSelect>
                   <ChevronDown size={17} />
                 </div>
               </div>
@@ -393,8 +398,9 @@ export function Migration({
               <div>
                 <label htmlFor="migration-actions">Logical actions</label>
                 <div className="migration-input">
-                  <select
+                  <NativeSelect
                     id="migration-actions"
+                    className="appearance-none pr-[35px] tabular-nums"
                     autoComplete="off"
                     value={scenario.logicalActions}
                     aria-describedby="migration-cost"
@@ -411,7 +417,7 @@ export function Migration({
                         {n}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <ChevronDown size={17} />
                 </div>
               </div>
@@ -422,9 +428,9 @@ export function Migration({
                 {error.message}
               </p>
             )}
-            <button type="submit" className="ts-button" disabled={busy}>
+            <Button type="submit" size="lg" className="ts-button" disabled={busy}>
               Simulate migration <ArrowRight size={17} />
-            </button>
+            </Button>
           </form>
           <section
             aria-labelledby="migration-result-title"

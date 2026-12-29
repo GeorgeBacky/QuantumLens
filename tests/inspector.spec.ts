@@ -124,8 +124,9 @@ for (const width of [320, 390, 568, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    if (width <= 910) await button(page, "Open menu").click();
-    await page.getByRole("link", { name: "Address inspector", exact: true }).click();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("button", { name: width <= 1030 ? "Open menu" : "Tools" }).click();
+    await nav.getByRole("link", { name: "Address inspector", exact: true }).click();
     await button(page, "Try an example").click();
     await expect(page).toHaveURL(/\/inspector\/$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);

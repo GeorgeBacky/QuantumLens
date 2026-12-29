@@ -128,13 +128,14 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    if (width <= 768) {
-      const open = page.getByRole("button", { name: "Open menu" });
+    if (width <= 1030) {
+      const nav = page.getByRole("navigation", { name: "Main" });
+      const open = nav.getByRole("button", { name: "Open menu" });
       await open.click();
       await page.keyboard.press("Escape");
       await expect(open).toBeFocused();
       await open.click();
-      await page.getByRole("navigation").getByRole("link", { name: "Privacy" }).click();
+      await nav.getByRole("link", { name: "Privacy", exact: true }).click();
       await expect(page).toHaveURL(/\/privacy\/$/);
       await expect(page.locator("#pc-title")).toBeInViewport();
       await expect(page.getByRole("dialog")).toHaveCount(0);

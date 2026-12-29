@@ -32,6 +32,7 @@ test("offline privacy boundary, address inspector and session reset", async ({
   );
   requests.length = 0;
   await context.setOffline(true);
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("button", { name: "Address inspector" }).click();
   const address = page.getByLabel("Recipient address");
   await address.fill("invalid");
@@ -79,6 +80,7 @@ test("standalone HTML works on first open with no network or server", async ({ p
   await run(page);
   await expect(page.locator(".flow").getByText("12.34 ZEC", { exact: true })).toBeVisible();
   await expect(page.locator(".flow")).toHaveAttribute("data-renderer", "three");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("button", { name: "Address inspector" }).click();
   await page.getByLabel("Recipient address").fill(testAddress);
   await page.getByLabel("Recipient address").press("Enter");

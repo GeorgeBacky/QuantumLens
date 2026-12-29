@@ -47,7 +47,10 @@ test("the public page reads only anonymous same-host summaries and leaves privat
     if (/^https?:/.test(r.url()) && !r.url().startsWith(`${baseURL}/`)) external.push(r.url());
   });
   await page.goto("/");
-  await page.getByRole("navigation").getByRole("link", { name: "Network", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Network", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/network\/$/);
   await expect(page.getByTestId("height")).toHaveText("3,725,001");
   await expect(page.getByText("23.53%", { exact: true }).first()).toBeVisible();
@@ -91,7 +94,10 @@ test("reviewed upgrades compare the provider's branch at its own height and upda
     return route.fulfill({ json: data });
   });
   await page.goto("/network/");
-  await page.getByRole("navigation").getByRole("link", { name: "Upgrades" }).click();
+  await page
+    .getByRole("navigation", { name: "On this page" })
+    .getByRole("link", { name: "Upgrades" })
+    .click();
   const upgrades = page.locator("#upgrades");
   await expect(upgrades.getByText(/matches NU8/)).toBeVisible();
   await expect(upgrades.getByText(/0x42E13092/).first()).toBeVisible();

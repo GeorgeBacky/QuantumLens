@@ -15,6 +15,7 @@ import { analyze } from "@/lib/analysis";
 import { choices, type Draft, endpoints, useSession } from "@/lib/session";
 import { Coin, EndpointIcon } from "./flow";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 function Picker({
   label,
@@ -132,7 +133,7 @@ export function Setup({
           <SlidersHorizontal />
           Payment setup
         </h2>
-        <Button variant="ghost" className="reset" onClick={reset}>
+        <Button variant="ghost" size="sm" className="reset" onClick={reset}>
           <RotateCcw size={15} />
           Reset
         </Button>
@@ -144,15 +145,16 @@ export function Setup({
             value={draft.from}
             onChange={(from) => edit({ from })}
             action={
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 className="swap"
                 aria-label="Swap source and destination"
                 onClick={() => edit({ from: draft.to, to: draft.from })}
               >
                 <ArrowDownUp size={15} />
                 Swap
-              </button>
+              </Button>
             }
           />
           <Picker
@@ -160,9 +162,15 @@ export function Setup({
             value={draft.to}
             onChange={(to) => edit({ to })}
             action={
-              <button type="button" id="setup-inspector" className="inspect-link" onClick={inspect}>
+              <Button
+                variant="link"
+                size="sm"
+                id="setup-inspector"
+                className="inspect-link"
+                onClick={inspect}
+              >
                 <ScanLine size={15} /> Inspect address
-              </button>
+              </Button>
             }
           />
         </div>
@@ -171,9 +179,10 @@ export function Setup({
             Amount <span>(optional)</span>
           </label>
           <div className="control currency" data-invalid={error === "amount"}>
-            <input
+            <Input
               ref={input}
               id="amount"
+              className="h-[50px] flex-1 border-0 bg-transparent p-0 text-lg font-[520] tracking-[-0.015em] tabular-nums focus-visible:text-link focus-visible:outline-none"
               placeholder="0.00"
               inputMode="decimal"
               autoComplete="off"
@@ -202,7 +211,7 @@ export function Setup({
           )}
         </div>
         <div className="run">
-          <Button onClick={() => submit()} disabled={busy}>
+          <Button size="lg" className="w-full" onClick={() => submit()} disabled={busy}>
             {busy ? "Simulating…" : "Simulate transaction"} <ArrowRight size={19} />
           </Button>
           {error === "engine" ? (
