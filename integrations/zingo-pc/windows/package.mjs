@@ -159,4 +159,5 @@ if (
 )
   throw new Error("Incomplete package.");
 copyFileSync(join(pc, "LICENSE"), join(app, "LICENSE-ZingoLabs.txt"));
+copyFileSync(join(pc, "native/quantum-core/LICENSE"), join(app, "LICENSE-QuantumLens.txt"));
 console.log("Prepared private Windows review client. Run both self-checks before archiving.");

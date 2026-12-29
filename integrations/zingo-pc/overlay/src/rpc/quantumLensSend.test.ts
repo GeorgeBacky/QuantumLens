@@ -139,6 +139,7 @@ it("does not retry after a sync restart failure following confirmation", async (
 
 it("leaves an in-flight spend alone and requires review again", async () => {
   await expect(RPC.spending(() => rpc.sendReviewedTransaction(payments, review))).rejects.toEqual(new Error(changed));
+  expect(calls).toEqual([]);
   expect(native.confirm).not.toHaveBeenCalled();
   expectNoFallbackOrDiagnostics();
 });
@@ -181,5 +182,128 @@ it("allows a completed sync report with an explicit end height", async () => {
     return '{"sync_complete":{"sync_end_height":110}}';
   });
   await expect(rpc.sendReviewedTransaction(payments, review)).resolves.toBe(txids.join(", "));
+  expectOneConfirmation();
+});
+
+it.each(["stop", "confirm", "restart"])(
+  "reserves the wallet through %s and rejects overlapping spends",
+  async (step) => {
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    async function pause() {
+      entered.resolve();
+      await resume.promise;
+    }
+    if (step === "stop") {
+      jest.mocked(native.stop_sync).mockImplementationOnce(async () => {
+        calls.push("stop_sync");
+        await pause();
+        return "Sync already stopped.";
+      });
+    } else if (step === "restart") {
+      jest.mocked(rpc.configure).mockImplementationOnce(async () => {
+        calls.push("configure");
+        await pause();
+      });
+    } else {
+      reply = async () => {
+        await pause();
+        return JSON.stringify({ txids });
+      };
+    }
+
+    const first = rpc.sendReviewedTransaction(payments, review);
+    await entered.promise;
+    try {
+      const snapshot = [...calls];
+      await expect(rpc.shieldTransparentBalanceToIronwood()).rejects.toThrow("in progress");
+      await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(new Error(changed));
+      await expect(rpc.resumeSwapDeposit()).rejects.toThrow("in progress");
+      // A previous cycle's poll can request a restart after timers have stopped.
+      await rpc.refreshSync();
+      expect(native.run_sync).not.toHaveBeenCalled();
+      expect(native.shield).not.toHaveBeenCalled();
+      expect(native.resume_swap_deposit).not.toHaveBeenCalled();
+      expect(calls).toEqual(snapshot);
+    } finally {
+      resume.resolve();
+    }
+    await expect(first).resolves.toBe(txids.join(", "));
+    expectOneConfirmation();
+  },
+);
+
+it("keeps a shield's successful proposal until the matching legacy confirmation", async () => {
+  const quote = Promise.withResolvers<string>();
+  const entered = Promise.withResolvers<void>();
+  jest.mocked(native.shield).mockImplementationOnce(() => {
+    entered.resolve();
+    return quote.promise;
+  });
+  const shielding = rpc.shieldTransparentBalanceToIronwood();
+  await entered.promise;
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(new Error(changed));
+  expect(rpc.configure).not.toHaveBeenCalled();
+  quote.resolve('{"value_to_shield":100000,"fee":10000}');
+  await expect(shielding).resolves.toBe(txids.join(", "));
+  expect(native.confirm).toHaveBeenCalledWith();
+  expectOneConfirmation();
+});
+
+it("rejects a spend while an earlier sync launch is still outstanding", async () => {
+  Object.assign(rpc, { inFlight: new Set<string>() });
+  const launch = Promise.withResolvers<string>();
+  jest.mocked(native.run_sync).mockReturnValueOnce(launch.promise);
+  const starting = rpc.refreshSync();
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+    new Error("quantumlens-sync-unconfirmed"),
+  );
+  expect(calls).toEqual([]);
+  launch.resolve("Launching sync task...");
+  await starting;
+  jest.mocked(console.log).mockClear();
+  await expect(rpc.sendReviewedTransaction(payments, review)).resolves.toBe(txids.join(", "));
+  expectOneConfirmation();
+});
+
+it.each(["stop_sync", "poll_sync"] as const)("times out a stalled %s and ignores its late success", async (method) => {
+  jest.useFakeTimers();
+  try {
+    const late = Promise.withResolvers<string>();
+    jest.mocked(native[method]).mockReturnValueOnce(late.promise);
+    await Promise.all([
+      expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(new Error("quantumlens-sync-unconfirmed")),
+      jest.advanceTimersByTimeAsync(31_000),
+    ]);
+    expect(rpc.configure).toHaveBeenCalledTimes(1);
+    expect(RPC.spendsInFlight).toBe(0);
+    late.resolve(method === "stop_sync" ? "Stopping sync task..." : "Sync task has not been launched.");
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(native.confirm).not.toHaveBeenCalled();
+    expect(rpc.configure).toHaveBeenCalledTimes(1);
+    expectNoFallbackOrDiagnostics();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("does not propose a shield or confirm a payment on an unrecognized stop reply", async () => {
+  jest.mocked(native.stop_sync).mockResolvedValue(diagnostic);
+  await expect(rpc.shieldTransparentBalanceToIronwood()).rejects.toThrow("Sync stop was not confirmed.");
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+    new Error("quantumlens-sync-unconfirmed"),
+  );
+  expect(native.shield).not.toHaveBeenCalled();
+  expect(native.poll_sync).not.toHaveBeenCalled();
+  expect(native.confirm).not.toHaveBeenCalled();
+  expect(rpc.configure).toHaveBeenCalledTimes(2);
+  expectNoFallbackOrDiagnostics();
+});
+
+it("reports a native refusal when sync started between the last poll and the exclusive wallet lock", async () => {
+  reply = async () => '{"error":"quantumlens-sync-unconfirmed"}';
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+    new Error("quantumlens-sync-unconfirmed"),
+  );
   expectOneConfirmation();
 });

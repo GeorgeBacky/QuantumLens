@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import socket
@@ -43,18 +44,19 @@ def rpc(port, method, params=()):
     return reply["result"]
 
 
-def checked(port):
+def checked(port, pending=None):
     info = rpc(port, "getblockchaininfo")
     if (rpc(port, "getblockhash", [0]) != REGTEST_GENESIS or
-            rpc(port, "getpeerinfo") or rpc(port, "getrawmempool") or
+            rpc(port, "getpeerinfo") or rpc(port, "getrawmempool") != ([] if pending is None else [pending]) or
             info["consensus"]["nextblock"] != BRANCHES[port]):
         raise ValueError("Unexpected chain, peer count or mempool")
     return info
 
 
-def block(template):
+def block(template, extra=b""):
     # Zebra supplies the coinbase, Merkle root and block commitment. Regtest
-    # accepts a zero nonce and a null 36-byte solution. Encode one transaction.
+    # accepts a zero nonce and a null 36-byte solution. Only the signing
+    # fixture may include one additional, explicitly matched transaction.
     def reverse(key):
         return bytes.fromhex(key)[::-1]
 
@@ -65,8 +67,8 @@ def block(template):
         reverse(template["blockcommitmentshash"]),
         struct.pack("<I", template["curtime"]),
         reverse(template["bits"]),
-        bytes(32), bytes([36]), bytes(36), bytes([1]),
-        bytes.fromhex(template["coinbasetxn"]["data"]),
+        bytes(32), bytes([36]), bytes(36), bytes([2 if extra else 1]),
+        bytes.fromhex(template["coinbasetxn"]["data"]), extra,
     ])
 
 
@@ -86,6 +88,65 @@ def mine(port, count):
             print(f"{port}: accepted coinbase-only block {height}", flush=True)
     if checked(port)["blocks"] != start+count:
         raise ValueError("Tip failed to advance as expected")
+
+
+def include(request):
+    """Mine one exact Windows submission. Never mine arbitrary pending work."""
+    port = next(p for p, branch in BRANCHES.items() if branch == request["branch"])
+    height, txid = request["height"], request["txid"]
+    if (type(height) is not int or not 111 <= height <= 114 or
+            not re.fullmatch(r"[a-f0-9]{64}", txid)):
+        raise ValueError("Invalid signing receipt")
+    endpoints(next(name for name, p in FIXTURES.items() if p == port), port)
+    for _ in range(300):
+        if rpc(port, "getrawmempool"):
+            break
+        time.sleep(.1)
+    if checked(port, txid)["blocks"] != height - 1:
+        raise ValueError("Unexpected tip before inclusion")
+    for _ in range(300):
+        template = rpc(port, "getblocktemplate")
+        if template["height"] == height and template["transactions"]:
+            break
+        time.sleep(.1)
+    if (template["height"] != height or
+            [t["hash"] for t in template["transactions"]] != [txid]):
+        raise ValueError("Expected the submitted transaction alone")
+    tx = template["transactions"][0]
+    data = block(template, bytes.fromhex(tx["data"]))
+    if rpc(port, "submitblock", [data.hex()]) is not None:
+        raise ValueError("Signed transaction block rejected")
+    for _ in range(300):
+        if not rpc(port, "getrawmempool") and rpc(port, "getblockchaininfo")["blocks"] == height:
+            break
+        time.sleep(.1)
+    info = checked(port)
+    mined = rpc(port, "getblock", [str(height), 1])
+    if (info["blocks"] != height or info["bestblockhash"] != mined["hash"] or
+            mined["tx"][1:] != [txid]):
+        raise ValueError("Signed transaction not recorded at the expected height")
+    return {"branch": BRANCHES[port], "height": height, "fee": tx["fee"]}
+
+
+def signed_tips(expected):
+    tips = {}
+    for name, port in FIXTURES.items():
+        endpoints(name, port)
+        branch = BRANCHES[port]
+        txids = expected[branch]
+        if (len(txids) != 4 or len(set(txids)) != 4 or
+                any(not re.fullmatch(r"[a-f0-9]{64}", txid) for txid in txids)):
+            raise ValueError("Expected four different signed transactions")
+        if checked(port)["blocks"] != 114:
+            raise ValueError("Expected four confirmed transactions per chain")
+        for height in range(1, 115):
+            mined = rpc(port, "getblock", [str(height), 1])
+            if not mined["tx"] or mined["tx"][1:] != ([] if height <= 110 else [txids[height-111]]):
+                raise ValueError("Unexpected signed transaction history")
+        if checked(port)["blocks"] != 114:
+            raise ValueError("Unexpected tip change")
+        tips[branch] = {"tip": 114, "confirmed": len(txids), "peers": 0, "pending": 0}
+    print(json.dumps(tips))
 
 
 def boot(directory, role, args):
@@ -260,7 +321,7 @@ def verify():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["start", "verify", "stop"])
+    parser.add_argument("command", choices=["start", "verify", "include", "signed-tips", "stop"])
     parser.add_argument("work", type=Path)
     parser.add_argument("--blocks", type=int, default=110)
     args = parser.parse_args()
@@ -278,6 +339,12 @@ def main():
         stop()
         return
     subprocess.run(["sha256sum", "--check", "--status", "regtest.sha256"], check=True)
+    if args.command == "include":
+        print(json.dumps(include(json.load(sys.stdin))))
+        return
+    if args.command == "signed-tips":
+        signed_tips(json.load(sys.stdin))
+        return
     if args.command == "start":
         for port in FIXTURES.values():
             for offset in (0, 1, 35, 36):

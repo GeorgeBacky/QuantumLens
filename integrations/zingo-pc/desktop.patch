@@ -279,10 +279,65 @@ index c920915..1eb9fb9 100644
                          object! { "error" => cause_chain(&e) }
                      }
 diff --git a/public/electron.js b/public/electron.js
-index 4fcfeb6..e86e016 100644
+index 4fcfeb6..f13f507 100644
 --- a/public/electron.js
 +++ b/public/electron.js
-@@ -2024,6 +2024,7 @@ ipcMain.handle("native:set_config_wallet_to_prod", (_e, perf, min_conf) =>
+@@ -1767,5 +1767,4 @@ for (const method of _NATIVE_NO_PARAM_METHODS) {
+ // Sync no-param methods (also routed to main — become async over IPC)
+ for (const method of [
+-  "deinitialize",
+   "get_developer_donation_address",
+   "get_zennies_for_zingo_donation_address",
+@@ -1786,33 +1785,23 @@ ipcMain.handle("native:locate_wallet", (_e, uri, chain, perf, minConf, name, las
+ ipcMain.handle("native:init_new", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+   assertWalletName(wallet_name);
+-  return requireNative("init_new").init_new(server_uri, chain_hint, perf, min_conf, wallet_name);
++  return changeWallet(() => requireNative("init_new").init_new(server_uri, chain_hint, perf, min_conf, wallet_name));
+ });
+ ipcMain.handle("native:init_from_seed", (_e, seed, birthday, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+   assertWalletName(wallet_name);
+-  return requireNative("init_from_seed").init_from_seed(
+-    seed,
+-    birthday,
+-    server_uri,
+-    chain_hint,
+-    perf,
+-    min_conf,
+-    wallet_name,
++  return changeWallet(() =>
++    requireNative("init_from_seed").init_from_seed(seed, birthday, server_uri, chain_hint, perf, min_conf, wallet_name),
+   );
+ });
+ ipcMain.handle("native:init_from_ufvk", (_e, ufvk, birthday, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+   assertWalletName(wallet_name);
+-  return requireNative("init_from_ufvk").init_from_ufvk(
+-    ufvk,
+-    birthday,
+-    server_uri,
+-    chain_hint,
+-    perf,
+-    min_conf,
+-    wallet_name,
++  return changeWallet(() =>
++    requireNative("init_from_ufvk").init_from_ufvk(ufvk, birthday, server_uri, chain_hint, perf, min_conf, wallet_name),
+   );
+ });
+ ipcMain.handle("native:init_from_b64", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+   assertWalletName(wallet_name);
+-  return requireNative("init_from_b64").init_from_b64(server_uri, chain_hint, perf, min_conf, wallet_name);
++  return changeWallet(() =>
++    requireNative("init_from_b64").init_from_b64(server_uri, chain_hint, perf, min_conf, wallet_name),
++  );
+ });
+ ipcMain.handle("native:background_open", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+@@ -2019,17 +2008,30 @@ ipcMain.handle("native:set_config_wallet_to_prod", (_e, perf, min_conf) =>
+  * native dialog when this install has none, never a silent yes.
+  *
+- * A shield pays this same wallet, so the confirm right after a successful
+- * shield proposal is not asked. Any other proposal, or a failed shield that
+- * may have left an earlier one stored, clears that.
++ * The wallet stores one proposal. A successful shield or legacy send reserves
++ * the next no-argument confirm for its window. Only a shield skips the prompt.
   *
   * The Send screen asks first (`spend:authorize`), so its progress starts only
 - * after the person answered. That answer is spent by the next confirm alone,
@@ -292,11 +347,15 @@ index 4fcfeb6..e86e016 100644
 + * other's answer. Both expire after SPEND_AUTHORIZATION_MS.
   */
  const SPEND_DECLINED = "The transaction was not authorized.";
-@@ -2031,5 +2032,15 @@ const SPEND_AUTHORIZATION_MS = 2 * 60 * 1000;
- let shieldProposed = false;
++const SPEND_BUSY = JSON.stringify({ error: "Another wallet transaction is in progress." });
+ const SPEND_AUTHORIZATION_MS = 2 * 60 * 1000;
+-let shieldProposed = false;
++let reservation;
++let walletSession = 0;
  let spendInFlight = false;
 -let spendAuthorizedAt = 0;
-+let spendAuthorization;
++let previewInFlight = false;
++let promptInFlight = false;
 +const validReviewId = (id) => typeof id === "string" && /^[a-zA-Z0-9-]{1,128}$/.test(id);
 +function confirmedReviewId(payload) {
 +  if (typeof payload !== "string") return;
@@ -309,116 +368,261 @@ index 4fcfeb6..e86e016 100644
 +}
  const askSpend = async (reason) =>
    !(await getRequireAuth()) ||
-@@ -2040,9 +2051,10 @@ const askSpend = async (reason) =>
+@@ -2039,16 +2041,19 @@ const askSpend = async (reason) =>
+     button: "Authorize",
    }));
- /** Takes the authorization the Send screen asked for, which holds for one confirm. */
+-/** Takes the authorization the Send screen asked for, which holds for one confirm. */
 -function takeSpendAuthorization() {
 -  const at = spendAuthorizedAt;
 -  spendAuthorizedAt = 0;
--  const elapsed = Date.now() - at;
++function fresh(at) {
++  if (at === undefined) return false;
+   const elapsed = Date.now() - at;
 -  return at > 0 && elapsed >= 0 && elapsed <= SPEND_AUTHORIZATION_MS;
-+function takeSpendAuthorization(event, reviewId) {
-+  const grant = spendAuthorization;
-+  if (!grant?.at || grant.reviewId !== reviewId || (reviewId && grant.senderId !== event.sender.id)) return false;
-+  spendAuthorization = undefined;
-+  const elapsed = Date.now() - grant.at;
 +  return elapsed >= 0 && elapsed <= SPEND_AUTHORIZATION_MS;
  }
- async function guardedSpend(reason, run, preauthorized = false) {
-@@ -2056,16 +2068,30 @@ async function guardedSpend(reason, run, preauthorized = false) {
+-async function guardedSpend(reason, run, preauthorized = false) {
+-  if (spendInFlight) throw new Error("A transaction is already waiting for authorization.");
++function reserved() {
++  // An abandoned proposal cannot block the wallet indefinitely. An expired
++  // record never permits a bare confirm, even if native still holds the plan.
++  if (reservation?.at !== undefined && !fresh(reservation.at)) reservation = undefined;
++  return reservation;
++}
++async function exclusive(run) {
++  if (spendInFlight) throw new Error("Another wallet transaction is in progress.");
+   spendInFlight = true;
+   try {
+-    if (!(preauthorized || (await askSpend(reason)))) throw new Error(SPEND_DECLINED);
+     return await run();
+   } finally {
+@@ -2056,71 +2061,144 @@ async function guardedSpend(reason, run, preauthorized = false) {
    }
  }
 -ipcMain.handle("spend:authorize", async () => {
+-  if (spendInFlight) throw new Error("A transaction is already waiting for authorization.");
+-  spendInFlight = true;
+-  spendAuthorizedAt = 0;
++function changeWallet(run) {
++  return exclusive(() => {
++    walletSession++;
++    reservation = undefined;
++    return run();
++  });
++}
++ipcMain.handle("native:deinitialize", () => changeWallet(() => requireNative("deinitialize").deinitialize()));
 +ipcMain.handle("spend:authorize", async (event, ...args) => {
 +  const [reviewId] = args;
 +  if (args.length > 1 || (args.length === 1 && !validReviewId(reviewId))) return false;
-   if (spendInFlight) throw new Error("A transaction is already waiting for authorization.");
-   spendInFlight = true;
--  spendAuthorizedAt = 0;
-+  const grant = { reviewId, senderId: reviewId && event.sender.id, at: 0 };
-+  spendAuthorization = grant;
++  if (spendInFlight || previewInFlight || promptInFlight || reserved()) return false;
++  // A wallet switch or cancellation may revoke this request during the OS prompt.
++  const grant = { kind: "approval", reviewId, senderId: event.sender.id };
++  reservation = grant;
++  promptInFlight = true;
    try {
 -    const authorized = await askSpend("Authorize transaction");
 -    spendAuthorizedAt = authorized ? Date.now() : 0;
 -    return authorized;
-+    // A dismissed review may have been cancelled while the OS prompt was open.
-+    if (!(await askSpend("Authorize transaction")) || spendAuthorization !== grant) return false;
++    if (!(await askSpend("Authorize transaction")) || reservation !== grant) return false;
 +    grant.at = Date.now();
 +    return true;
    } finally {
-+    if (!grant.at && spendAuthorization === grant) spendAuthorization = undefined;
-     spendInFlight = false;
+-    spendInFlight = false;
++    if (grant.at === undefined && reservation === grant) reservation = undefined;
++    promptInFlight = false;
    }
  });
-+ipcMain.handle("spend:cancel-review", (event, reviewId) => {
+-const answersWithoutError = (raw) => {
+-  try {
+-    return !!raw && !JSON.parse(raw).error;
+-  } catch {
+-    return false;
+-  }
+-};
+-
+-ipcMain.handle("native:shield", async () => {
+-  shieldProposed = false;
+-  const answer = await requireNative("shield").shield();
+-  shieldProposed = answersWithoutError(answer);
+-  return answer;
+-});
++function cancelReview(event, reviewId) {
 +  if (!validReviewId(reviewId)) return;
-+  if (spendAuthorization?.reviewId === reviewId) {
-+    if (spendAuthorization.senderId !== event.sender.id) return;
-+    spendAuthorization = undefined;
++  if (reservation?.reviewId === reviewId) {
++    if (reservation.senderId !== event.sender.id) return;
++    reservation = undefined;
 +  }
-+  // Only release this preview. A legacy proposal or a later review may coexist.
++  // Cancellation must work during the prompt. Native discards only this ID.
 +  return requireNative("send").send(JSON.stringify({ kind: "quantumlens-discard", reviewId }));
-+});
- const answersWithoutError = (raw) => {
-   try {
-@@ -2086,8 +2112,17 @@ ipcMain.handle("native:clear_proposal", () => {
-   return requireNative("clear_proposal").clear_proposal();
++}
++ipcMain.handle("spend:cancel-review", cancelReview);
++
++function propose(event, kind, run) {
++  if (spendInFlight || promptInFlight) return SPEND_BUSY;
++  const grant = reserved();
++  if (grant && (kind !== "send" || grant.kind !== "approval" || grant.reviewId || grant.senderId !== event.sender.id))
++    return SPEND_BUSY;
++  return exclusive(async () => {
++    // An unbound legacy approval belongs only to this attempt, even on failure.
++    reservation = undefined;
++    const raw = await run();
++    let result;
++    try {
++      result = JSON.parse(raw);
++    } catch {
++      return JSON.stringify({ error: "Invalid wallet proposal." });
++    }
++    if (result?.error) return raw;
++    if (
++      !Number.isSafeInteger(result?.fee) ||
++      result.fee < 0 ||
++      (kind === "shield" && (!Number.isSafeInteger(result.value_to_shield) || result.value_to_shield <= 0))
++    )
++      return JSON.stringify({ error: "Invalid wallet proposal." });
++    reservation = { kind, senderId: event.sender.id, at: Date.now(), authorizedAt: grant?.at };
++    return raw;
++  });
++}
++ipcMain.handle("native:preview_shield", () => requireNative("preview_shield").preview_shield());
++ipcMain.handle("native:shield", (event) => propose(event, "shield", () => requireNative("shield").shield()));
+ ipcMain.handle("native:clear_proposal", () => {
+-  shieldProposed = false;
+-  return requireNative("clear_proposal").clear_proposal();
++  // No fee lookup owns a stored proposal. A late clear cannot cancel a spend.
++  if (spendInFlight || reserved()) return SPEND_BUSY;
++  return exclusive(() => requireNative("clear_proposal").clear_proposal());
  });
 -ipcMain.handle("native:confirm", async () => {
+-  const shield = shieldProposed;
+-  shieldProposed = false;
+-  const preauthorized = takeSpendAuthorization();
+-  if (shield) return requireNative("confirm").confirm();
 +ipcMain.handle("native:confirm", async (event, ...args) => {
++  const entry = reserved();
 +  if (args.length > 0) {
-+    // No shield exemption, fallback prompt or zero-argument confirm for a review.
-+    // Native checks the original payload against the preview before spending.
 +    const [reviewed] = args;
 +    const reviewId = args.length === 1 && confirmedReviewId(reviewed);
-+    if (!reviewId || !takeSpendAuthorization(event, reviewId)) return JSON.stringify({ error: SPEND_DECLINED });
-+    if (shieldProposed) return JSON.stringify({ error: "quantumlens-review-changed" });
-+    return guardedSpend("Authorize transaction", () => requireNative("confirm").confirm(reviewed), true);
++    if (
++      !reviewId ||
++      spendInFlight ||
++      promptInFlight ||
++      entry?.reviewId !== reviewId ||
++      entry.senderId !== event.sender.id
++    )
++      return JSON.stringify({ error: "quantumlens-review-changed" });
++    reservation = undefined;
++    return exclusive(() => requireNative("confirm").confirm(reviewed));
 +  }
-   const shield = shieldProposed;
-   shieldProposed = false;
--  const preauthorized = takeSpendAuthorization();
-+  const preauthorized = takeSpendAuthorization(event);
-   if (shield) return requireNative("confirm").confirm();
++  if (spendInFlight || !entry || entry.kind === "approval" || entry.senderId !== event.sender.id)
++    return JSON.stringify({ error: SPEND_DECLINED });
++  reservation = undefined;
++  return exclusive(async () => {
++    if (entry.kind !== "shield" && !fresh(entry.authorizedAt) && !(await askSpend("Authorize transaction")))
++      return JSON.stringify({ error: SPEND_DECLINED });
++    return requireNative("confirm").confirm();
++  });
++});
++ipcMain.handle("native:send", async (event, raw) => {
++  let input;
    try {
-@@ -2101,5 +2136,14 @@ ipcMain.handle("native:confirm", async () => {
- });
- ipcMain.handle("native:send", (_e, send_json) => {
--  shieldProposed = false;
-+  // Read-only previews must leave an unrelated shield proposal alone.
-+  let preview = false;
-+  try {
-+    const input = JSON.parse(send_json);
-+    preview = !Array.isArray(input) &&
-+      ["quantumlens-quote", "quantumlens-preview", "quantumlens-discard"].includes(input?.kind);
+-    return await guardedSpend("Authorize transaction", () => requireNative("confirm").confirm(), preauthorized);
+-  } catch (e) {
+-    // Answered the way confirm answers its own failures, so the send flow
+-    // shows it like any other.
+-    if (e.message === SPEND_DECLINED) return JSON.stringify({ error: SPEND_DECLINED });
+-    throw e;
++    input = JSON.parse(raw);
 +  } catch {
-+    // Defer validation to the native wallet.
++    return JSON.stringify({ error: "Invalid wallet request." });
 +  }
-+  if (!preview) shieldProposed = false;
-   return requireNative("send").send(send_json);
++  const run = () => requireNative("send").send(raw);
++  if (Array.isArray(input)) return propose(event, "send", run);
++  if (input?.kind === "quantumlens-quote") return run();
++  if (input?.kind === "quantumlens-discard") return cancelReview(event, input.reviewId);
++  // A review changes the comparison record only. Do not displace a review
++  // awaiting a prompt or confirmation, or block a separate pending shield.
++  if (input?.kind !== "quantumlens-preview" || previewInFlight || spendInFlight || reserved()?.reviewId)
++    return JSON.stringify({ error: "quantumlens-preview-failed" });
++  previewInFlight = true;
++  const session = walletSession;
++  try {
++    const result = await run();
++    return session === walletSession ? result : JSON.stringify({ error: "quantumlens-preview-failed" });
++  } finally {
++    previewInFlight = false;
+   }
  });
+-ipcMain.handle("native:send", (_e, send_json) => {
+-  shieldProposed = false;
+-  return requireNative("send").send(send_json);
+-});
++function guardedSwap(run) {
++  if (spendInFlight || promptInFlight || reserved()) return SPEND_BUSY;
++  return exclusive(async () => {
++    if (!(await askSpend("Authorize swap deposit"))) throw new Error(SPEND_DECLINED);
++    return run();
++  });
++}
+ // A deposit the provider must be able to attribute: the memo rides in an
+ // OP_RETURN, and an empty one still asks for the transparent hop, which is
+ // what gives the deposit a sender to read.
+ ipcMain.handle("native:send_swap_deposit", (_e, vault_address, amount, memo_hex) => {
+-  shieldProposed = false;
+-  return guardedSpend("Authorize swap deposit", () =>
+-    requireNative("send_swap_deposit").send_swap_deposit(vault_address, amount, memo_hex),
+-  );
++  return guardedSwap(() => requireNative("send_swap_deposit").send_swap_deposit(vault_address, amount, memo_hex));
+ });
+ ipcMain.handle("native:resume_swap_deposit", (_e, op_return_txid) => {
+-  shieldProposed = false;
+-  return guardedSpend("Authorize swap deposit", () =>
+-    requireNative("resume_swap_deposit").resume_swap_deposit(op_return_txid),
+-  );
++  return guardedSwap(() => requireNative("resume_swap_deposit").resume_swap_deposit(op_return_txid));
+ });
+ ipcMain.handle("native:pending_swap_deposit", () => requireNative("pending_swap_deposit").pending_swap_deposit());
+ ipcMain.handle("native:delete_wallet", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
+   assertWalletName(wallet_name);
+-  return requireNative("delete_wallet").delete_wallet(server_uri, chain_hint, perf, min_conf, wallet_name);
++  return changeWallet(() =>
++    requireNative("delete_wallet").delete_wallet(server_uri, chain_hint, perf, min_conf, wallet_name),
++  );
+ });
+ ipcMain.handle("native:start_ironwood_migration", (_e, consented_plan_hash, per_bucket) =>
 diff --git a/public/preload.js b/public/preload.js
-index f597322..e1e699f 100644
+index f597322..4f144fc 100644
 --- a/public/preload.js
 +++ b/public/preload.js
-@@ -43,5 +43,4 @@ const _ALL_NATIVE_METHODS = [
+@@ -42,6 +42,6 @@ const _ALL_NATIVE_METHODS = [
+   "get_config_wallet_performance",
    "get_wallet_version",
++  "preview_shield",
    "shield",
 -  "confirm",
    "clear_proposal",
    "drain_orchard_to_ironwood",
-@@ -77,4 +76,5 @@ const _ALL_NATIVE_METHODS = [
+@@ -77,4 +77,5 @@ const _ALL_NATIVE_METHODS = [
    "set_config_wallet_to_prod",
    "send",
 +  "confirm", // A reviewed send carries a payload. Legacy confirms take no arguments.
    "send_swap_deposit",
    "resume_swap_deposit",
-@@ -153,4 +153,5 @@ const ALLOWED_INVOKE = new Set([
+@@ -153,4 +154,5 @@ const ALLOWED_INVOKE = new Set([
    "auth:verify",
    "spend:authorize",
 +  "spend:cancel-review",
    "secrets:reveal",
    "wallet:fingerprint",
+diff --git a/src/__mocks__/electronBridge.ts b/src/__mocks__/electronBridge.ts
+index e977dc1..6228a07 100644
+--- a/src/__mocks__/electronBridge.ts
++++ b/src/__mocks__/electronBridge.ts
+@@ -30,4 +30,5 @@ export const native = {
+   send: jest.fn(),
+   confirm: jest.fn(),
++  preview_shield: jest.fn(),
+   shield: jest.fn(),
+   clear_proposal: jest.fn(),
 diff --git a/src/components/dashboard/Dashboard.tsx b/src/components/dashboard/Dashboard.tsx
 index 6c12411..c84a22e 100644
 --- a/src/components/dashboard/Dashboard.tsx
@@ -2015,26 +2219,111 @@ index 0ab367f..dd7fae2 100644
 +    const txids = await sendTransaction(sendJson, review);
      if (txids) followed.forEach(({ alias, address }) => followZnsAlias(serverChainName, alias, address));
      return txids;
+diff --git a/src/components/shieldBalance/ShieldBalance.tsx b/src/components/shieldBalance/ShieldBalance.tsx
+index e92500c..ece21c9 100644
+--- a/src/components/shieldBalance/ShieldBalance.tsx
++++ b/src/components/shieldBalance/ShieldBalance.tsx
+@@ -48,5 +48,5 @@ export type ShieldState = {
+ /**
+  * What the shield button needs: the fee, whether it can run, and why not.
+- * `quote` off holds the fee back: a quote proposes, and must not run beside the shield itself.
++ * Turn off quoting to retain the displayed fee during confirmation.
+  */
+ export function useShieldState(quote: boolean = true): ShieldState {
+diff --git a/src/components/shieldBalance/ShieldModal.tsx b/src/components/shieldBalance/ShieldModal.tsx
+index 2d1ec2e..fda46e8 100644
+--- a/src/components/shieldBalance/ShieldModal.tsx
++++ b/src/components/shieldBalance/ShieldModal.tsx
+@@ -55,5 +55,5 @@ const ShieldModal: React.FC<ShieldModalProps> = ({ onClose, shield }) => {
+   const [phase, setPhase] = useState<Phase>({ kind: "review" });
+   const [creating, setCreating] = useState<boolean>(true);
+-  // The fee is quoted only on the review: a quote proposes, and would race the shield.
++  // Keep the reviewed fee on screen during confirmation.
+   const { canShield, priced, shieldFee, confirmedTransparent, anyPending } = useShieldState(phase.kind === "review");
+
 diff --git a/src/native.node.d.ts b/src/native.node.d.ts
-index 827bd30..c356fbe 100644
+index 827bd30..42874a7 100644
 --- a/src/native.node.d.ts
 +++ b/src/native.node.d.ts
-@@ -122,5 +122,5 @@ export function shield(): Promise<string>;
- /** Drops the proposal a fee quote stored, releasing the sync pause it holds. */
+@@ -119,8 +119,9 @@ export function send_swap_deposit(vault_address: string, amount: number, memo_he
+ export function resume_swap_deposit(op_return_txid: string): Promise<string>;
+ export function pending_swap_deposit(): Promise<string>;
++export function preview_shield(): Promise<string>;
+ export function shield(): Promise<string>;
+-/** Drops the proposal a fee quote stored, releasing the sync pause it holds. */
++/** Drops a stored proposal and releases its sync pause. */
  export function clear_proposal(): Promise<string>;
 -export function confirm(): Promise<string>;
 +export function confirm(reviewed?: string): Promise<string>;
  export function drain_orchard_to_ironwood(): Promise<string>;
  export function drain_status(): Promise<string>;
 diff --git a/src/root/Routes.tsx b/src/root/Routes.tsx
-index 42d6130..0ae5868 100644
+index 42d6130..25d22a7 100644
 --- a/src/root/Routes.tsx
 +++ b/src/root/Routes.tsx
 @@ -1,2 +1,3 @@
 +import type { WalletReview } from "../components/send/quantumLens";
  import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
  import ReactModal from "react-modal";
-@@ -853,14 +854,9 @@ const AppRoutes: React.FC = () => {
+@@ -264,5 +265,7 @@ const AppRoutes: React.FC = () => {
+   const setBirthday = useCallback((val: number) => setBirthdayState(val), []);
+
++  const latestShieldQuote = useRef(0);
+   const setCurrentWallet = useCallback((val: WalletType | null) => {
++    latestShieldQuote.current++;
+     if (val !== null) rpcRef.current?.setCurrentWallet(val);
+     setCurrentWalletState(val);
+@@ -775,11 +778,11 @@ const AppRoutes: React.FC = () => {
+   // the number still says "no button".
+   const [shieldQuoteReason, setShieldQuoteReason] = useState<string>("");
+-
+   const calculateShieldFee = useCallback(async (): Promise<number> => {
++    if (!currentWallet?.id) return 0;
++    const request = ++latestShieldQuote.current;
+     try {
+-      // Proposing is how the fee is asked for, and zingolib stores the
+-      // proposal it answers with — see the `clear_proposal` in the finally.
+-      const result: string = await native.shield();
++      const result: string = await native.preview_shield();
+       if (!result) {
++        if (request !== latestShieldQuote.current) return 0;
+         setFetchError("Shield", "the wallet returned no shielding quote");
+         setShieldQuoteReason("the wallet returned no shielding quote");
+@@ -788,4 +791,5 @@ const AppRoutes: React.FC = () => {
+       const resultJSON = JSON.parse(result);
+       if (resultJSON.error) {
++        if (request !== latestShieldQuote.current) return 0;
+         // A quote the wallet cannot give yet is an answer, not a fault: see
+         // `shieldQuoteSaysNotYet`. No fee means no button, which is the right
+@@ -802,7 +806,9 @@ const AppRoutes: React.FC = () => {
+         return 0;
+       }
+-      setShieldQuoteReason("");
++      // The dashboard and modal share a refusal banner but each needs its fee.
++      if (request === latestShieldQuote.current) setShieldQuoteReason("");
+       return resultJSON.fee ? resultJSON.fee / 10 ** 8 : 0;
+     } catch (error) {
++      if (request !== latestShieldQuote.current) return 0;
+       console.error(`Critical Error calculate shield fee ${error}`);
+       const reason: string = userFacingError(error);
+@@ -810,15 +816,6 @@ const AppRoutes: React.FC = () => {
+       if (!shieldQuoteSaysNotYet(reason)) setFetchError("Shield", reason);
+       return 0;
+-    } finally {
+-      // The proposal this quote stored, and the sync pause it holds, are
+-      // dropped as soon as the fee has been read. Nothing here is going to
+-      // send it: the Shield button proposes again when it is pressed.
+-      try {
+-        await native.clear_proposal();
+-      } catch (error) {
+-        console.error(`Error clearing the shield quote proposal ${error}`);
+-      }
+     }
+-  }, [setFetchError]);
++  }, [setFetchError, currentWallet?.id]);
+
+   const runRPCShieldTransparentBalanceToOrchard = useCallback(async (): Promise<string> => {
+@@ -853,14 +850,9 @@ const AppRoutes: React.FC = () => {
    }, [openConfirmModal]);
 
 -  const runRPCSendTransaction = useCallback(async (sendJson: SendManyJsonType[]): Promise<string> => {
@@ -2055,26 +2344,43 @@ index 42d6130..0ae5868 100644
 
    const runRPCSendSwapDeposit = useCallback(
 diff --git a/src/rpc/rpc.ts b/src/rpc/rpc.ts
-index aa75d1d..2dc0501 100644
+index aa75d1d..c8898f0 100644
 --- a/src/rpc/rpc.ts
 +++ b/src/rpc/rpc.ts
-@@ -1,3 +1,4 @@
+@@ -1,2 +1,3 @@
 +import type { WalletReview } from "../components/send/quantumLens";
  import {
    TotalBalanceClass,
-   ValueTransferClass,
-@@ -1254,6 +1255,39 @@ export default class RPC {
-     );
+@@ -832,4 +833,10 @@ export default class RPC {
+
+   async refreshSync(fullRescan?: boolean): Promise<void> {
++    // A previous cycle's poll can finish after clearTimers and ask to relaunch.
++    if (RPC.spendsInFlight > 0) {
++      if (fullRescan) this.fnSetFetchError("Rescan", "Wait for the current transaction to finish.");
++      return;
++    }
++    RPC.syncLaunches++;
+     try {
+       // This is async, so when it is done, we finish the refresh.
+@@ -883,4 +890,6 @@ export default class RPC {
+       // going to move.
+       this.fnSetFetchError(fullRescan ? "Rescan" : "Sync", userFacingError(error));
++    } finally {
++      RPC.syncLaunches--;
+     }
+   }
+@@ -1255,4 +1264,39 @@ export default class RPC {
    }
 
 +  // Send and Quick Send use the same one-shot review. The native wallet
 +  // recreates the proposal inside its exclusive confirm operation.
 +  async sendReviewedTransaction(payments: Array<SendJsonToTypeType>, review: WalletReview): Promise<string> {
 +    const changed = new Error("quantumlens-review-changed");
++    const syncUnconfirmed = new Error("quantumlens-sync-unconfirmed");
++    if (RPC.spendsInFlight > 0) throw changed;
 +    let confirming = false;
 +    try {
 +      return await this.withSyncStopped(async () => {
-+        if (RPC.spendsInFlight > 1) throw changed;
 +        const request = JSON.stringify({
 +          kind: "quantumlens-reviewed",
 +          payments,
@@ -2085,6 +2391,7 @@ index aa75d1d..2dc0501 100644
 +        confirming = true;
 +        const result: SendType = JSON.parse(await native.confirm(request));
 +        if (result?.error === changed.message) throw changed;
++        if (result?.error === syncUnconfirmed.message) throw syncUnconfirmed;
 +        if (
 +          !result?.error &&
 +          Array.isArray(result?.txids) &&
@@ -2093,62 +2400,123 @@ index aa75d1d..2dc0501 100644
 +        )
 +          return result.txids.join(", ");
 +        throw new Error();
-+      }, true);
++      });
 +    } catch (error) {
-+      if (error === changed) throw changed;
-+      throw new Error(confirming ? "quantumlens-send-unknown" : "quantumlens-sync-unconfirmed");
++      if (error === changed || error === syncUnconfirmed) throw error;
++      throw confirming ? new Error("quantumlens-send-unknown") : syncUnconfirmed;
 +    }
 +  }
 +
    // Send a transaction using the already constructed sendJson structure
    async sendTransaction(sendJson: Array<SendJsonToTypeType>): Promise<string> {
-     // sending
-@@ -1398,13 +1432,14 @@ export default class RPC {
-   // beside a live engine and none of this could happen. Continuous sync makes
-   // it the normal case, so the engine is stopped outright, as the Ironwood
+@@ -1383,4 +1427,6 @@ export default class RPC {
+   }
+
++  private static syncLaunches = 0;
++
+   // Runs an operation that spends with the sync engine stopped, and brings
+   // the app's own cycle back afterwards.
+@@ -1400,32 +1446,46 @@ export default class RPC {
    // drain has always done, and the five-second cycle launches the next one.
--  private async withSyncStopped<T>(operation: () => Promise<T>): Promise<T> {
-+  private async withSyncStopped<T>(operation: () => Promise<T>, requireStopped = false): Promise<T> {
-     await this.clearTimers();
-     try {
-       // Answers "already stopped" when nothing runs, so this is safe to ask
-       // for unconditionally.
-       await native.stop_sync();
+   private async withSyncStopped<T>(operation: () => Promise<T>): Promise<T> {
+-    await this.clearTimers();
+-    try {
+-      // Answers "already stopped" when nothing runs, so this is safe to ask
+-      // for unconditionally.
+-      await native.stop_sync();
 -      await this.waitForSyncStopped();
-+      const stopped = await this.waitForSyncStopped();
-+      if (requireStopped && !stopped) throw new Error("Sync stop was not confirmed.");
-       return await RPC.spending(operation);
-     } finally {
-       await this.configure();
-@@ -1414,20 +1449,26 @@ export default class RPC {
-   // Polls poll_sync until the sync task is no longer running (or a timeout).
-   // "Sync task is not complete." is zingolib's only "still running" reply; any
-   // other reply (no handle, or a completed JSON result) means it has stopped.
+-      return await RPC.spending(operation);
+-    } finally {
+-      await this.configure();
+-    }
++    if (RPC.syncLaunches) throw new Error("Wait for sync to start before spending.");
++    // Reserve the entire stop / spend / restart interval before the first await.
++    // A rejected contender must never restart sync under the active spend.
++    return RPC.spending(async () => {
++      try {
++        await this.clearTimers();
++        if (!(await this.stopAndWaitForSync())) throw new Error("Sync stop was not confirmed.");
++        return await operation();
++      } finally {
++        await this.configure();
++      }
++    });
+   }
+
+-  // Polls poll_sync until the sync task is no longer running (or a timeout).
+-  // "Sync task is not complete." is zingolib's only "still running" reply; any
+-  // other reply (no handle, or a completed JSON result) means it has stopped.
 -  private async waitForSyncStopped(timeoutMs = 30000, intervalMs = 200): Promise<void> {
-+  private async waitForSyncStopped(timeoutMs = 30000, intervalMs = 200): Promise<boolean> {
++  // A stalled native reply also counts towards the deadline. The losing
++  // promise has no continuation that could initiate a late confirmation.
++  private async stopAndWaitForSync(timeoutMs = 30000, intervalMs = 200): Promise<boolean> {
      const start = Date.now();
-     while (Date.now() - start < timeoutMs) {
-       let poll: string;
-       try {
-         poll = await native.poll_sync();
-+        if (poll === "Sync task has not been launched.") return true;
-+        if (!poll.toLowerCase().startsWith("sync task is not complete")) {
-+          // A reviewed send requires an explicit completion report. Other
-+          // operations retain Zingo's existing best-effort stop behavior.
-+          const report = JSON.parse(poll);
-+          const height = report?.sync_complete?.sync_end_height;
-+          return !report?.sync_failed && Number.isSafeInteger(height) && height >= 0;
-+        }
-       } catch {
+-    while (Date.now() - start < timeoutMs) {
+-      let poll: string;
+-      try {
+-        poll = await native.poll_sync();
+-      } catch {
 -        return;
 -      }
 -      if (!poll || !poll.toLowerCase().startsWith("sync task is not complete")) {
 -        return;
-+        return false;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    const timeout = new Promise<undefined>((resolve) => {
++      timer = setTimeout(() => resolve(undefined), timeoutMs);
++    });
++    try {
++      const status = await Promise.race([native.stop_sync(), timeout]);
++      if (status !== "Stopping sync task..." && status !== "Sync already stopped.") return false;
++      while (Date.now() - start < timeoutMs) {
++        const poll = await Promise.race([native.poll_sync(), timeout]);
++        const elapsed = Date.now() - start;
++        if (!poll || elapsed < 0 || elapsed >= timeoutMs) return false;
++        if (poll === "Sync task has not been launched.") return true;
++        if (poll !== "Sync task is not complete.") {
++          const report = JSON.parse(poll);
++          const height = report?.sync_complete?.sync_end_height;
++          return Number.isSafeInteger(height) && height >= 0 && Object.keys(report).length === 1;
++        }
++        await new Promise((resolve) => setTimeout(resolve, intervalMs));
        }
-       await new Promise((resolve) => setTimeout(resolve, intervalMs));
+-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
++      return false;
++    } catch {
++      return false;
++    } finally {
++      clearTimeout(timer);
      }
-+    return false;
    }
+@@ -1467,7 +1527,13 @@ export default class RPC {
+   // running: splitting happens in rounds, each waiting for confirmation.
+   async migrateToIronwood(): Promise<{ result: FfiMigrationSummary | null; error: string }> {
+-    await this.clearTimers();
+     try {
+-      const resultStr: string = await RPC.spending(() => native.migrate_to_ironwood());
++      const resultStr: string = await RPC.spending(async () => {
++        try {
++          await this.clearTimers();
++          return await native.migrate_to_ironwood();
++        } finally {
++          await this.configure();
++        }
++      });
+       if (resultStr) {
+         const resultJSON: FfiMigrationSummary & { error?: string } = JSON.parse(resultStr);
+@@ -1482,7 +1548,4 @@ export default class RPC {
+       console.error(`Critical error migrate to ironwood: ${error}`);
+       return { result: null, error: `Error: ${error}` };
+-    } finally {
+-      // Always resume the background sync loop.
+-      await this.configure();
+     }
+   }
+@@ -1650,6 +1713,7 @@ export default class RPC {
+   static spendsInFlight = 0;
 
-   // Happy-path Ironwood migration: one-shot drain of all pre-Ironwood Orchard
+-  /** Runs `spend` counted as a spend on its way. */
++  /** Reserve before the first await. Concurrent spends must not queue for a later wallet state. */
+   static async spending<T>(spend: () => Promise<T>): Promise<T> {
++    if (RPC.spendsInFlight) throw new Error("Another wallet transaction is in progress.");
+     RPC.spendsInFlight++;
+     try {

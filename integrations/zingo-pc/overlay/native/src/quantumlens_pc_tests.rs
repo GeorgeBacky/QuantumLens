@@ -598,6 +598,71 @@ mod fixtures {
         txid
     }
 
+    async fn overlap_quotes(
+        client: &LightClient,
+        proposal: &zingolib::data::proposal::ProportionalFeeShieldProposal,
+    ) {
+        use std::{
+            future::{poll_fn, Future},
+            pin::pin,
+            task::Poll,
+        };
+
+        // Hold the real wallet lock until all three calls are in flight. A
+        // join alone could let each quote finish before the next even starts.
+        let rows = json::array![transparent()];
+        let gate = client.wallet().write().await;
+        let mut first = pin!(client.preview_shield(AccountId::ZERO));
+        let mut second = pin!(client.preview_shield(AccountId::ZERO));
+        let mut send = pin!(query(client, "quantumlens-quote", &rows));
+        poll_fn(|cx| {
+            assert!(first.as_mut().poll(cx).is_pending());
+            assert!(second.as_mut().poll(cx).is_pending());
+            assert!(send.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        drop(gate);
+        let (first, second, quote) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(first, second, send)
+        })
+        .await
+        .expect("overlapping wallet quotes timed out");
+        for preview in [first.unwrap(), second.unwrap()] {
+            assert!(preview.steps() == proposal.steps());
+            assert_eq!(preview.min_target_height(), proposal.min_target_height());
+        }
+
+        // A send preview and cancellation must also preserve the pending shield.
+        let preview = query(client, "quantumlens-preview", &rows).await;
+        assert!(quote["fee"].is_number() && quote["fee"] == preview["fee"]);
+        let cancel = object! {
+            "kind" => "quantumlens-discard", "reviewId" => preview["reviewId"].clone()
+        };
+        assert_eq!(
+            native_preview(client, cancel).await,
+            r#"{"discarded":true}"#
+        );
+        let fresh = client.preview_shield(AccountId::ZERO).await.unwrap();
+        assert!(fresh.steps() == proposal.steps());
+        assert_eq!(fresh.min_target_height(), proposal.min_target_height());
+    }
+
+    #[test]
+    fn funded_offline_overlapping_quotes_match_the_pending_shield() {
+        scenario(async {
+            let wallet = SyntheticWalletBuilder::new(HOSPITAL_MUSEUM_SEED)
+                .activation_heights(nu8())
+                .ironwood_note(100_000_000)
+                .transparent_output(25_000_000)
+                .build();
+            let mut client = LightClient::new_for_test(wallet).await;
+            let shield = client.propose_shield(AccountId::ZERO).await.unwrap();
+            overlap_quotes(&client, &shield).await;
+            client.clear_proposal().await;
+        });
+    }
+
     async fn shield_confirmed_payment(
         client: &mut LightClient,
         uri: &http::Uri,
@@ -620,23 +685,56 @@ mod fixtures {
             25_000_000
         );
 
-        // A send quote, preview and cancellation must leave the pending legacy
-        // shield alone. Confirm it without proposing a second time.
-        let rows = json::array![transparent()];
-        let quote = query(client, "quantumlens-quote", &rows).await;
-        let preview = query(client, "quantumlens-preview", &rows).await;
-        assert!(quote["fee"].is_number() && quote["fee"] == preview["fee"]);
-        let cancel = object! {
-            "kind" => "quantumlens-discard", "reviewId" => preview["reviewId"].clone()
-        };
-        assert_eq!(
-            native_preview(client, cancel).await,
-            r#"{"discarded":true}"#
-        );
-        let fresh = client.preview_shield(AccountId::ZERO).await.unwrap();
-        assert!(fresh.steps() == proposal.steps());
-        assert_eq!(fresh.min_target_height(), proposal.min_target_height());
+        overlap_quotes(client, &proposal).await;
+        // Confirm the original shield without proposing a second time.
         sign_and_confirm(client, uri, tip, "shield", fee, None).await;
+    }
+
+    async fn check_received_payments(
+        recipient: &mut LightClient,
+        uri: &http::Uri,
+        expected: [(TxId, u32); 2],
+    ) {
+        use pepper_sync::wallet::IronwoodNote;
+
+        let info = recipient
+            .info()
+            .await
+            .expect("recipient regtest server info");
+        assert_eq!(info.server_uri, *uri);
+        assert_eq!(info.chain_name, "regtest");
+        assert_eq!(info.sapling_activation_height, 1);
+        assert_eq!(info.latest_block_height, 114);
+        let tip = BlockHeight::from_u32(114);
+        let branch = u32::from(BranchId::for_height(&recipient.chain_type(), tip));
+        assert_eq!(info.consensus_branch_id, format!("{branch:08x}"));
+        let synced =
+            tokio::time::timeout(Duration::from_secs(120), recipient.sync_to_tip_and_await())
+                .await
+                .expect("recipient sync timed out")
+                .expect("recipient regtest sync");
+        assert_eq!(synced.sync_end_height, tip);
+        assert_eq!(synced.blocks_scanned, 114);
+        recipient.go_offline().await;
+
+        let notes = recipient
+            .wallet()
+            .read()
+            .await
+            .note_summaries::<IronwoodNote>(true);
+        assert_eq!(notes.len(), expected.len());
+        for (txid, height) in expected {
+            let note = notes
+                .iter()
+                .find(|note| note.txid == txid)
+                .expect("received payment");
+            assert_eq!(
+                note.status.get_confirmed_height(),
+                Some(BlockHeight::from_u32(height))
+            );
+            assert_eq!(note.account_id, AccountId::ZERO);
+            assert!(note.value == 5_000_000 && note.memo.as_deref() == Some("review fixture"));
+        }
     }
 
     // Opt-in only. Use a fresh wallet on a dedicated regtest chain
@@ -672,15 +770,17 @@ mod fixtures {
             birthday: 1,
             wallet_settings: default_test_wallet_settings(),
         };
-        let config = ClientConfig::builder()
-            .set_chain_type(chain)
-            .set_wallet_dir(temp.path().to_path_buf())
-            .set_wallet_config(wallet_config(ABANDON_ART_SEED))
-            .set_indexer_uri(uri.clone())
-            .send_over_nakednet()
-            .build()
-            .unwrap();
-        let mut client = LightClient::new(config, false)
+        let client_config = |directory: &std::path::Path, seed: &str| {
+            ClientConfig::builder()
+                .set_chain_type(chain)
+                .set_wallet_dir(directory.to_path_buf())
+                .set_wallet_config(wallet_config(seed))
+                .set_indexer_uri(uri.clone())
+                .send_over_nakednet()
+                .build()
+                .unwrap()
+        };
+        let mut client = LightClient::new(client_config(temp.path(), ABANDON_ART_SEED), false)
             .await
             .expect("loopback client");
         let info = client.info().await.expect("regtest server info");
@@ -790,6 +890,19 @@ mod fixtures {
         if sign {
             shield_confirmed_payment(&mut client, &uri, tip, confirmed_sends[0]).await;
             client.go_offline().await;
+            // Recover from the recipient's public test seed and chain alone.
+            // No saved sender state, injected notes or preloaded checkpoints.
+            let fresh = tempfile::tempdir().unwrap();
+            let mut recipient =
+                LightClient::new(client_config(fresh.path(), HOSPITAL_MUSEUM_SEED), false)
+                    .await
+                    .expect("fresh recipient client");
+            check_received_payments(
+                &mut recipient,
+                &uri,
+                [(confirmed_sends[1], 112), (confirmed_sends[2], 113)],
+            )
+            .await;
         }
     }
 

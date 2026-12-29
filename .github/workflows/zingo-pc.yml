@@ -36,7 +36,7 @@ jobs:
           package-manager-cache: false
       - name: Prepare an isolated checkout
         run: |
-          node --test integrations/zingo-pc/prepare.test.mjs
+          node --test integrations/zingo-pc/prepare.test.mjs integrations/zingo-pc/regtest/sign.test.mjs
           node integrations/zingo-pc/prepare.mjs "$RUNNER_TEMP/desktop"
           cd "$RUNNER_TEMP/desktop"
           node --test scripts/quantumlens-ipc.test.js

@@ -11,6 +11,9 @@ const { guardIpcHandle } = require("../public/ipcSender");
 const source = (file) => readFileSync(path.join(__dirname, "../public", file), "utf8");
 const main = source("electron.js");
 const spend = main.slice(main.indexOf("const SPEND_DECLINED"), main.indexOf('ipcMain.handle("native:delete_wallet"'));
+const shieldResult = '{"value_to_shield":100000,"fee":10000}';
+const quote = JSON.stringify({ kind: "quantumlens-quote", payments: [] });
+const preview = JSON.stringify({ kind: "quantumlens-preview", payments: [] });
 const reviewed = (reviewId) =>
   JSON.stringify({
     kind: "quantumlens-reviewed",
@@ -20,22 +23,30 @@ const reviewed = (reviewId) =>
     reviewId,
   });
 
-function bridge({ prompt = () => true, requireAuth = true, result = '{"txids":["fixture"]}' } = {}) {
+function bridge({ prompt = () => true, requireAuth = true, result = '{"txids":["fixture"]}', replies = {} } = {}) {
   const handlers = new Map();
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn) };
   guardIpcHandle(ipcMain, "file://");
-  const calls = { prompts: 0, confirms: [], sends: [], now: 1000000 };
+  const calls = { prompts: 0, confirms: [], sends: [], actions: [], now: 1000000 };
+  const action = (method, fallback) => async () => {
+    calls.actions.push(method);
+    return replies[method] ? replies[method]() : fallback;
+  };
   const native = {
     send: async (raw) => {
       calls.sends.push(raw);
-      return "{}";
+      return replies.send ? replies.send(raw) : '{"fee":10000}';
     },
     confirm: async (...args) => {
       calls.confirms.push(args);
-      return result;
+      return replies.confirm ? replies.confirm(...args) : result;
     },
-    shield: async () => '{"fee":10000}',
-    clear_proposal: async () => "OK",
+    shield: action("shield", shieldResult),
+    preview_shield: action("preview_shield", shieldResult),
+    clear_proposal: action("clear_proposal", "OK"),
+    send_swap_deposit: action("send_swap_deposit", result),
+    resume_swap_deposit: action("resume_swap_deposit", result),
+    deinitialize: action("deinitialize", "OK"),
   };
   vm.runInNewContext(spend, {
     ipcMain,
@@ -80,16 +91,17 @@ test("other reviews, renderers and legacy confirms cannot use the reviewed grant
   assert.ok(JSON.parse(await ipc.confirm()).error);
   await ipc.confirm(reviewed("review-A"));
   assert.deepEqual(ipc.calls.confirms, [[reviewed("review-A")]]);
-  assert.equal(ipc.calls.prompts, 2);
+  assert.equal(ipc.calls.prompts, 1);
 });
 
 test("a reviewed send cannot inherit a shield exemption or an unbound device authorization", async () => {
   const ipc = bridge();
   await ipc.shield();
   assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
-  await ipc.authorize();
+  await ipc.confirm();
+  assert.equal(await ipc.authorize(), true);
   assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
-  assert.deepEqual(ipc.calls.confirms, []);
+  assert.deepEqual(ipc.calls.confirms, [[]]);
 });
 
 test("cancelling while the device prompt is open discards that preview and ignores late approval", async () => {
@@ -171,7 +183,7 @@ test("only a true no-argument call can take the legacy confirm path", async () =
   const ipc = bridge();
   await ipc.shield();
   assert.ok(JSON.parse(await ipc.confirm(undefined)).error);
-  await ipc.authorize("A");
+  assert.equal(await ipc.authorize("A"), false);
   assert.ok(JSON.parse(await ipc.confirm(reviewed("A"), "extra")).error);
   assert.deepEqual(ipc.calls.confirms, []);
 });
@@ -181,11 +193,13 @@ test("the legacy send, shield exemption, and one-use device authorization retain
   await ipc.authorize();
   await ipc.send("[]");
   await ipc.confirm();
+  assert.ok(JSON.parse(await ipc.confirm()).error);
+  await ipc.send("[]");
   await ipc.confirm();
   await ipc.shield();
   await ipc.confirm();
   assert.equal(ipc.calls.prompts, 2);
-  assert.deepEqual(ipc.calls.sends, ["[]"]);
+  assert.deepEqual(ipc.calls.sends, ["[]", "[]"]);
   assert.deepEqual(ipc.calls.confirms, [[], [], []]);
 });
 
@@ -203,11 +217,221 @@ test("preview does not take a pending shield and its authorization cannot be reu
   await ipc.shield();
   for (const kind of ["quantumlens-quote", "quantumlens-preview"])
     await ipc.send(JSON.stringify({ kind, payments: [] }));
-  await ipc.authorize("review-3");
+  assert.equal(await ipc.authorize("review-3"), false);
   assert.equal(JSON.parse(await ipc.confirm(reviewed("review-3"))).error, "quantumlens-review-changed");
   assert.equal(ipc.calls.confirms.length, 0);
   await ipc.confirm();
   assert.deepEqual(ipc.calls.confirms, [[]]);
-  assert.equal(ipc.calls.prompts, 1);
+  assert.equal(ipc.calls.prompts, 0);
   assert.ok(JSON.parse(await ipc.confirm(reviewed("review-3"))).error);
+});
+
+async function expectBusy(ipc) {
+  for (const attempt of [
+    () => ipc.shield(),
+    () => ipc.send("[]"),
+    () => ipc.clear_proposal(),
+    () => ipc.send_swap_deposit("fixture", 5, ""),
+    () => ipc.resume_swap_deposit(""),
+    () => ipc.confirm(reviewed("other")),
+  ]) {
+    assert.ok(JSON.parse(await attempt()).error);
+  }
+  assert.equal(await ipc.authorize("other"), false);
+  assert.equal(await ipc.authorize(), false);
+}
+
+test("overlapping shield quotes cannot propose, clear, authorize or change a pending shield", async () => {
+  const slow = Promise.withResolvers();
+  const fast = Promise.withResolvers();
+  const quotes = [slow.promise, fast.promise];
+  const ipc = bridge({ replies: { preview_shield: () => quotes.shift() } });
+  const first = ipc.preview_shield();
+  const second = ipc.preview_shield();
+  fast.resolve(shieldResult);
+  assert.equal(await second, shieldResult);
+  assert.ok(JSON.parse(await ipc.confirm()).error);
+  await ipc.shield();
+  slow.resolve('{"error":"scan required"}');
+  await first;
+  await expectBusy(ipc);
+  await ipc.cancel("obsolete");
+  assert.ok(JSON.parse(await ipc.renderer(2).confirm()).error);
+  await ipc.confirm();
+  assert.deepEqual(ipc.calls.actions, ["preview_shield", "preview_shield", "shield"]);
+  assert.deepEqual(ipc.calls.confirms, [[]]);
+  assert.equal(ipc.calls.prompts, 0);
+});
+
+test("an outstanding shield quote can complete after a reviewed send without granting bare confirmation", async () => {
+  const slow = Promise.withResolvers();
+  const ipc = bridge({ replies: { preview_shield: () => slow.promise } });
+  const pending = ipc.preview_shield();
+  assert.equal(await ipc.authorize("A"), true);
+  await ipc.confirm(reviewed("A"));
+  slow.resolve(shieldResult);
+  await pending;
+  assert.ok(JSON.parse(await ipc.confirm()).error);
+  assert.deepEqual(ipc.calls.actions, ["preview_shield"]);
+  assert.deepEqual(ipc.calls.confirms, [[reviewed("A")]]);
+});
+
+test("proposal creation, the gap before bare confirmation and the native spend all exclude competing writes", async () => {
+  for (const kind of ["shield", "send"]) {
+    const proposal = Promise.withResolvers();
+    const confirmation = Promise.withResolvers();
+    const ipc = bridge({ replies: { [kind]: () => proposal.promise, confirm: () => confirmation.promise } });
+    const pending = kind === "shield" ? ipc.shield() : ipc.send("[]");
+    await expectBusy(ipc);
+    assert.ok(JSON.parse(await ipc.confirm()).error);
+    proposal.resolve(kind === "shield" ? shieldResult : '{"fee":10000}');
+    await pending;
+    await expectBusy(ipc);
+    assert.ok(JSON.parse(await ipc.renderer(2).confirm()).error);
+    const sending = ipc.confirm();
+    await expectBusy(ipc);
+    assert.ok(JSON.parse(await ipc.confirm()).error);
+    confirmation.resolve('{"txids":["fixture"]}');
+    await sending;
+    assert.equal(ipc.calls.prompts, kind === "shield" ? 0 : 1);
+    assert.deepEqual(ipc.calls.confirms, [[]]);
+    assert.deepEqual(ipc.calls.actions, kind === "shield" ? ["shield"] : []);
+    assert.deepEqual(ipc.calls.sends, kind === "shield" ? [] : ["[]"]);
+    assert.equal(await ipc.authorize("next"), true);
+  }
+});
+
+test("a stale clear is exclusive until its response, including rejection", async () => {
+  for (const fail of [false, true]) {
+    const clearing = Promise.withResolvers();
+    const ipc = bridge({ replies: { clear_proposal: () => clearing.promise } });
+    const pending = ipc.clear_proposal();
+    await expectBusy(ipc);
+    if (fail) {
+      clearing.reject(new Error("clear failed"));
+      await assert.rejects(pending);
+    } else {
+      clearing.resolve("OK");
+      await pending;
+    }
+    await ipc.shield();
+    await ipc.confirm();
+    assert.deepEqual(ipc.calls.actions, ["clear_proposal", "shield"]);
+    assert.deepEqual(ipc.calls.confirms, [[]]);
+    assert.equal(ipc.calls.prompts, 0);
+  }
+});
+
+test("an authorized review keeps its slot through competing prompts, previews, late cancels and confirmation", async () => {
+  const answer = Promise.withResolvers();
+  const sending = Promise.withResolvers();
+  const ipc = bridge({ prompt: () => answer.promise, replies: { confirm: () => sending.promise } });
+  const approval = ipc.authorize("A");
+  await expectBusy(ipc);
+  assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
+  answer.resolve(true);
+  assert.equal(await approval, true);
+  await expectBusy(ipc);
+  assert.ok(JSON.parse(await ipc.send(preview)).error);
+  await ipc.send(quote);
+  await ipc.preview_shield();
+  await ipc.renderer(2).send(JSON.stringify({ kind: "quantumlens-discard", reviewId: "A" }));
+  await ipc.cancel("old");
+  const pending = ipc.confirm(reviewed("A"));
+  await expectBusy(ipc);
+  assert.ok(JSON.parse(await ipc.confirm()).error);
+  assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
+  sending.reject(new Error("lost reply"));
+  await assert.rejects(pending);
+  assert.deepEqual(ipc.calls.actions, ["preview_shield"]);
+  assert.deepEqual(ipc.calls.sends, [quote, '{"kind":"quantumlens-discard","reviewId":"old"}']);
+  assert.deepEqual(ipc.calls.confirms, [[reviewed("A")]]);
+  assert.equal(ipc.calls.prompts, 1);
+  assert.equal(await ipc.authorize("next"), true);
+});
+
+test("failed, malformed or abandoned shields cannot exempt a later payment", async () => {
+  for (const raw of ["{}", "null", "bad", '{"error":"failed"}', '{"fee":1}', shieldResult]) {
+    const ipc = bridge({ replies: { shield: () => raw } });
+    const result = await ipc.shield();
+    if (raw === shieldResult) ipc.calls.now += 120001;
+    else assert.ok(JSON.parse(result).error);
+    assert.ok(JSON.parse(await ipc.confirm()).error);
+    await ipc.send("[]");
+    await ipc.confirm();
+    assert.equal(ipc.calls.prompts, 1);
+    assert.deepEqual(ipc.calls.confirms, [[]]);
+  }
+});
+
+test("a legacy grant cannot cross windows or survive a failed proposal", async () => {
+  const results = ['{"error":"failed"}', '{"fee":10000}'];
+  const ipc = bridge({ replies: { send: () => results.shift() } });
+  assert.equal(await ipc.authorize(), true);
+  assert.ok(JSON.parse(await ipc.renderer(2).send("[]")).error);
+  assert.ok(JSON.parse(await ipc.send("[]")).error);
+  await ipc.send("[]");
+  await ipc.confirm();
+  assert.equal(ipc.calls.prompts, 2);
+  assert.deepEqual(ipc.calls.confirms, [[]]);
+});
+
+test("closing the wallet invalidates each kind of pending approval", async () => {
+  const ipc = bridge();
+  await ipc.shield();
+  await ipc.deinitialize();
+  assert.ok(JSON.parse(await ipc.confirm()).error);
+  await ipc.authorize("A");
+  await ipc.deinitialize();
+  assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
+  assert.deepEqual(ipc.calls.confirms, []);
+});
+
+test("a device reply from a closed wallet cannot authorize another wallet", async () => {
+  const prompt = Promise.withResolvers();
+  const ipc = bridge({ prompt: () => prompt.promise });
+  const pending = ipc.authorize("A");
+  await ipc.deinitialize();
+  prompt.resolve(true);
+  assert.equal(await pending, false);
+  assert.ok(JSON.parse(await ipc.confirm(reviewed("A"))).error);
+  assert.deepEqual(ipc.calls.confirms, []);
+  assert.equal(await ipc.authorize("next"), true);
+});
+
+test("a delayed review cannot overwrite another active review or hold the gate after an error", async () => {
+  const pending = Promise.withResolvers();
+  const ipc = bridge({ replies: { send: () => pending.promise } });
+  const first = ipc.send(preview);
+  assert.ok(JSON.parse(await ipc.renderer(2).send(preview)).error);
+  assert.equal(await ipc.authorize("obsolete"), false);
+  pending.reject(new Error("preview failed"));
+  await assert.rejects(first);
+  assert.equal(await ipc.authorize("next"), true);
+  await ipc.confirm(reviewed("next"));
+  assert.deepEqual(ipc.calls.sends, [preview]);
+  assert.deepEqual(ipc.calls.confirms, [[reviewed("next")]]);
+});
+
+test("the renderer never receives a successful review from a previous wallet session", async () => {
+  const pending = Promise.withResolvers();
+  const ipc = bridge({ replies: { send: () => pending.promise } });
+  const first = ipc.send(preview);
+  await ipc.deinitialize();
+  pending.resolve('{"reviewId":"old","fee":10000}');
+  assert.deepEqual(JSON.parse(await first), { error: "quantumlens-preview-failed" });
+});
+
+test("a failed native shield and both swap paths release the gate on rejection", async () => {
+  for (const method of ["shield", "send_swap_deposit", "resume_swap_deposit"]) {
+    const response = Promise.withResolvers();
+    const ipc = bridge({ replies: { [method]: () => response.promise } });
+    const pending = ipc[method]();
+    await expectBusy(ipc);
+    response.reject(new Error("native failed"));
+    await assert.rejects(pending);
+    assert.ok(JSON.parse(await ipc.confirm()).error);
+    assert.equal(await ipc.authorize("next"), true);
+    assert.deepEqual(ipc.calls.actions, [method]);
+  }
 });

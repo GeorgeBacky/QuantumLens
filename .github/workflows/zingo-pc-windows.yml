@@ -1,6 +1,11 @@
 name: Zingo PC Windows review module
 on:
   workflow_dispatch:
+    inputs:
+      tests_only:
+        description: Build only the isolated test runner
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -50,6 +55,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Build the x64 wallet module without test-only features
+        if: ${{ !inputs.tests_only }}
         run: |
           Set-Location "$env:RUNNER_TEMP/desktop/native"
           cargo build --frozen --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params
@@ -67,6 +73,7 @@ jobs:
           Copy-Item resources/vcruntime/*.dll build/
           Get-FileHash build/* -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.tests_only }}
         with:
           name: zingo-pc-msvc-x64
           path: |
