@@ -1,5 +1,9 @@
 # SDK changelog
 
+## 0.2.0-alpha.4
+
+- Adds `simulateMigration`, `MigrationInput` and `MigrationResult` for fictional Sapling or older Orchard transfers to Ironwood. The simulator reports exact balances, an illustrative ZIP 317 fee and on-chain visibility from the existing Rust proposal engine. Includes a runnable example.
+
 ## 0.2.0-alpha.3
 
 - Adds `assessWallet`, `parseWalletSummary` and `encodeWalletSummary` for local checks of mainnet wallet pool flags. Includes the v1 fictional sample used by QuantumLens and a runnable integration example. The underlying Rust proposal engine is unchanged.

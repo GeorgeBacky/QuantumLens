@@ -4,7 +4,7 @@ Local Zcash visibility checks for mainnet. The TypeScript package bundles a Rust
 
 ## Try the alpha
 
-Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.3.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
+Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.4.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
 
 ```ts
 import { assessProposal, type Proposal } from "@quantumlens/core";
@@ -72,6 +72,39 @@ The experimental `.qlens.json` format uses the object above. All fields are requ
 
 The plaintext flags are sensitive. A file cannot prove identity, freshness or integrity. Do not log, automatically save or transmit it. Run `node node_modules/@quantumlens/core/examples/pools.mjs` to verify the synthetic fixture and inspect [example.qlens.json](examples/example.qlens.json).
 
+## Migration simulator
+
+`simulateMigration` models one shielded transfer to yourself from Sapling or older Orchard into Ironwood. Use fictional ZEC balances. The simulator runs locally without reading a wallet, constructing a transaction or moving funds.
+
+```ts
+import { type MigrationInput, type MigrationResult, simulateMigration } from "@quantumlens/core";
+
+const example: MigrationInput = {
+  source: "sapling",
+  sourceBalance: "1.00",
+  ironwoodBalance: "1.50",
+  amount: "1.00",
+  logicalActions: 4,
+};
+const result: MigrationResult = simulateMigration(example);
+```
+
+The gross `amount` includes the fee. Here the source falls to 0.00 ZEC. After a fee of 0.00004 ZEC, Ironwood receives 0.99996 ZEC and rises to 2.49996 ZEC. Run `node node_modules/@quantumlens/core/examples/migration.mjs` to verify the example. It exits silently on success.
+
+Use plain decimal strings with an integer part, an optional decimal point and up to eight fractional digits. Omit signs, spaces, unnecessary leading zeros and grouping separators. The SDK calculates in integer zatoshis and returns strings with two to eight fractional digits. Invalid inputs return only `{ kind: "invalid", reason }`. Clear any previous preview on failure.
+
+| Reason | What to check |
+| --- | --- |
+| `input` | Supply exactly the five fields above. Use `"sapling"` or `"orchard"` and the number 4, 6 or 8 for total logical actions. |
+| `sourceBalance`, `ironwoodBalance`, `amount` | Check the named decimal. Only the starting Ironwood balance may be zero. |
+| `supply` | The two starting balances together must stay within 21 million ZEC. |
+| `overBalance` | The gross debit cannot exceed the source balance. |
+| `fee` | The debit must leave a positive credit after the fee. |
+
+The post-NU8 mainnet example assumes the [ZIP 317](https://zips.z.cash/zip-0317) revision 2 rate of 1,000 zatoshis per logical action. Each preset exceeds the two-action floor. The count is illustrative. A wallet determines the actual transaction structure and fee.
+
+Only pool names reach the Rust proposal engine. With one Ironwood recipient and any change in the source pool, both addresses stay hidden, the fee is public and the net pool changes reveal the amount. Moving everything at once can expose the whole source balance. The model assumes a net outflow from [Sapling](https://zips.z.cash/zip-0219) or [older Orchard](https://zips.z.cash/zip-2006). For Orchard change, it assumes the spent note and its paired output share an expanded receiver. The SDK cannot verify this condition or establish spendability.
+
 ## Public mainnet upgrade reference
 
 ```ts
@@ -99,7 +132,7 @@ The read-only `mainnetUpgrades` array lists [NU8](https://zips.z.cash/zip-0280),
 - `simulateTransaction({from, to, amount?})` models a single recipient without cross-pool movement or additional public outputs. Supply an optional decimal string with at most eight fractional digits.
 - `checkReadiness({synced, nu8, ironwood, pqReceive})` accepts booleans or null. Results are prompts based on self-reported features.
 
-Invalid proposal and readiness summaries raise TypeError. Invalid decimal amounts raise RangeError. Never log inputs or raw exceptions. Alpha APIs may change. Pin the exact version and review the changelog.
+Invalid proposal and readiness summaries raise TypeError. Invalid decimal amounts in `simulateTransaction` raise RangeError. Never log inputs or raw exceptions. Alpha APIs may change. Pin the exact version and review the changelog.
 
 ## Rules and provenance
 

@@ -30,13 +30,25 @@ export type PrivacyReport = {
   visibility: z.infer<typeof fields>;
 };
 
+const zatoshisPerZec = 100_000_000n;
+const maxSupply = 21_000_000n * zatoshisPerZec;
+
 // Decimal strings preserve zatoshis exactly. Never round a value on behalf of the user.
+function parseZatoshis(input: string): bigint | null {
+  if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,8})?$/.test(input)) return null;
+  const [whole = "0", fraction = ""] = input.split(".");
+  return BigInt(whole) * zatoshisPerZec + BigInt(fraction.padEnd(8, "0"));
+}
+
+function formatZec(units: bigint): string {
+  const fraction = (units % zatoshisPerZec).toString().padStart(8, "0").replace(/0+$/, "");
+  return `${units / zatoshisPerZec}.${fraction.padEnd(2, "0")}`;
+}
+
 function normalizeAmount(input: string | undefined): string | null {
   if (input === undefined || input === "") return null;
-  if (!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,8})?$/.test(input)) throw new RangeError("Invalid ZEC amount");
-  const [whole = "0", fraction = ""] = input.split(".");
-  const units = BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, "0"));
-  if (units === 0n || units > 2_100_000_000_000_000n) throw new RangeError("Invalid ZEC amount");
+  const units = parseZatoshis(input);
+  if (!units || units > maxSupply) throw new RangeError("Invalid ZEC amount");
   return input;
 }
 
@@ -176,6 +188,109 @@ export function assessProposal(input: Proposal): Assessment {
   const raw = assess_json(JSON.stringify(parsed.data));
   if (!raw) throw new Error("Assessment failed");
   return assessment.parse(JSON.parse(raw));
+}
+
+const migration = z.strictObject({
+  source: z.enum(["sapling", "orchard"]),
+  sourceBalance: z.string(),
+  ironwoodBalance: z.string(),
+  amount: z.string(),
+  logicalActions: z.literal([4, 6, 8]),
+});
+export type MigrationInput = z.infer<typeof migration>;
+type MigrationBalances = { source: string; ironwood: string };
+export type MigrationResult =
+  | {
+      kind: "invalid";
+      reason:
+        | "input"
+        | "sourceBalance"
+        | "ironwoodBalance"
+        | "amount"
+        | "overBalance"
+        | "fee"
+        | "supply";
+    }
+  | {
+      kind: "simulated";
+      source: MigrationInput["source"];
+      destination: "ironwood";
+      before: MigrationBalances;
+      after: MigrationBalances;
+      amount: string;
+      logicalActions: MigrationInput["logicalActions"];
+      fee: string;
+      credited: string;
+      visibility: { sender: "hidden"; recipient: "hidden"; amount: "inferable"; fee: "public" };
+    };
+
+function readMigration(input: MigrationInput): MigrationInput | null {
+  try {
+    // Reject hidden or symbol fields as well as enumerable extras.
+    const keys = Object.keys(migration.shape);
+    if (
+      Reflect.ownKeys(input).length !== keys.length ||
+      !keys.every((k) => Object.hasOwn(input, k))
+    )
+      return null;
+    const parsed = migration.safeParse(input);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Model one shielded self-transfer to Ironwood. The gross debit includes the estimated fee. */
+export function simulateMigration(input: MigrationInput): MigrationResult {
+  const data = readMigration(input);
+  if (!data) return { kind: "invalid", reason: "input" };
+  const { source, logicalActions } = data;
+  const balance = parseZatoshis(data.sourceBalance);
+  const ironwood = parseZatoshis(data.ironwoodBalance);
+  const amount = parseZatoshis(data.amount);
+  if (!balance) return { kind: "invalid", reason: "sourceBalance" };
+  if (ironwood === null) return { kind: "invalid", reason: "ironwoodBalance" };
+  if (!amount) return { kind: "invalid", reason: "amount" };
+  if (balance + ironwood > maxSupply) return { kind: "invalid", reason: "supply" };
+  if (amount > balance) return { kind: "invalid", reason: "overBalance" };
+
+  // ZIP 317 revision 2. All assumed action totals exceed the two-action floor.
+  const fee = 1_000n * BigInt(logicalActions);
+  if (amount <= fee) return { kind: "invalid", reason: "fee" };
+  const credited = amount - fee;
+  const remaining = balance - amount;
+  const review = assessProposal({
+    inputs: [source],
+    recipients: ["ironwood"],
+    change: remaining > 0n ? [source] : [],
+  });
+  // Orchard change assumes the same expanded receiver. The engine can assess
+  // visibility even though this receiver condition cannot be checked from classes.
+  const recipient = review.recipients[0];
+  if (
+    review.status === "restricted" ||
+    review.sender !== "hidden" ||
+    recipient?.address !== "hidden" ||
+    recipient.amount !== "inferable"
+  )
+    return { kind: "invalid", reason: "input" };
+  return {
+    kind: "simulated",
+    source,
+    destination: "ironwood",
+    before: { source: formatZec(balance), ironwood: formatZec(ironwood) },
+    after: { source: formatZec(remaining), ironwood: formatZec(ironwood + credited) },
+    amount: formatZec(amount),
+    logicalActions,
+    fee: formatZec(fee),
+    credited: formatZec(credited),
+    visibility: {
+      sender: review.sender,
+      recipient: recipient.address,
+      amount: recipient.amount,
+      fee: review.fee,
+    },
+  };
 }
 
 const answer = z.nullable(z.boolean());
