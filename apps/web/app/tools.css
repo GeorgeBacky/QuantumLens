@@ -1,0 +1,8 @@
+/* The offline export and same-document navigation use the same set of styles. */
+@import "./landing.css";
+@import "./privacy/privacy.css";
+@import "./simulator/simulator.css";
+@import "./inspector/inspector.css";
+@import "./guide/guide.css";
+@import "./resources.css";
+@import "./wallet/wallet.css";

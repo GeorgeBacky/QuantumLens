@@ -1,0 +1,37 @@
+{
+  "name": "quantumlens",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "check:git": "node scripts/check-git.mjs",
+    "dev": "turbo run dev --filter=@quantumlens/web",
+    "build": "turbo run build",
+    "start": "pnpm --filter @quantumlens/web start",
+    "start:live": "pnpm --filter @quantumlens/web start:live",
+    "network:sync": "pnpm --filter @quantumlens/web network:sync",
+    "network:watch": "pnpm --filter @quantumlens/web network:watch",
+    "demo:wallet": "node packages/core/examples/wallet.mjs && node scripts/cargo.mjs run --quiet --locked --example wallet",
+    "demo:pools": "node packages/core/examples/pools.mjs",
+    "test:cross": "playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts --browser=firefox && playwright test tests/proposal.spec.ts tests/network.spec.ts tests/wallet.spec.ts --browser=webkit",
+    "test": "turbo run test && node --test scripts/monitor.test.mjs scripts/network.test.mjs",
+    "monitor": "node scripts/monitor.mjs",
+    "test:e2e": "pnpm build && playwright test",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/qrcode": "1.5.6",
+    "qrcode": "1.5.4",
+    "turbo": "2.11.17",
+    "typescript": "5.9.3"
+  }
+}

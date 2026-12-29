@@ -1,0 +1,34 @@
+{
+  "name": "@quantumlens/core",
+  "version": "0.2.0-alpha.3",
+  "description": "Local Zcash address inspection and pre-signing transaction visibility checks",
+  "type": "module",
+  "files": [
+    "dist",
+    "examples",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./upgrades": {
+      "types": "./dist/upgrades.d.ts",
+      "import": "./dist/upgrades.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node ../../scripts/cargo.mjs test --workspace --locked && vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

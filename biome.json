@@ -1,0 +1,16 @@
+{
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**/*.ts",
+      "**/*.tsx",
+      "**/*.mjs",
+      "**/*.json",
+      "!!.agents",
+      "!!.taste-skill",
+      "!!**/generated",
+      "!apps/web/next-env.d.ts"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 }
+}

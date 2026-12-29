@@ -1,0 +1,342 @@
+"use client";
+
+import type { Check, WalletChecks } from "@quantumlens/core";
+import { ArrowDown, ArrowUp, ArrowUpRight, CodeXml, RotateCcw, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { walletExample } from "@/generated/wallet-example";
+import { analyze } from "@/lib/analysis";
+import { Brand } from "./brand";
+import { ProposalLab } from "./proposal";
+import { ToolHeader } from "./tool-header";
+
+const fields = {
+  synced: "Sync complete",
+  nu8: "NU8 support",
+  ironwood: "Ironwood payments",
+  pqReceive: "Receive PQ transparent payments",
+};
+const blank: WalletChecks = { synced: null, nu8: null, ironwood: null, pqReceive: null };
+const advice: Record<Check, string> = {
+  sync: "Check whether your wallet has finished syncing before relying on its preview.",
+  checkUpgrade: "Confirm NU8 support in the official release notes for your wallet.",
+  checkShielded: "Check whether your wallet supports shielded payments in Ironwood.",
+  checkPq:
+    "Check receiving support if you need a PQ transparent address. Sending and receiving are separate features.",
+};
+const registry = [
+  ["Zodl", "3.23.0", "Supported for seed accounts"],
+  ["Zingo PC & Android", "3.1.1", "Send only"],
+  ["Zkool", "6.40.1", "Supported"],
+  ["Noir", "2.3.0", "Supported"],
+  ["Keystone", "4.0.6", "Not yet supported"],
+];
+const sdk = [
+  [
+    "inspectAddress",
+    "Read the network, receiver types and metadata flag. A valid encoding cannot prove ownership.",
+  ],
+  [
+    "inspectPaymentOptions",
+    "Compare hypothetical payment types. Check limitation and restrictedSources before displaying an option.",
+  ],
+  ["simulateTransaction", "Preview one simple payment assuming a single pool on shielded routes."],
+  [
+    "assessProposal",
+    "Evaluate inputs, recipients and change for one proposed mainnet transaction. Handle partial and restricted results explicitly.",
+  ],
+  ["checkReadiness", "List checks for sync, upgrade and payment support using the user’s answers."],
+  [
+    "assessWallet",
+    "Review mainnet pool flags and sync status. Only confirmed sources can produce payment examples.",
+  ],
+  ["encodeWalletSummary", "Build a version 1 summary inside the wallet. Supply flags only."],
+  ["parseWalletSummary", "Validate a QuantumLens summary locally. Invalid files return null."],
+];
+function go(id: string) {
+  const el = document.getElementById(id);
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: "start" });
+}
+function Checklist() {
+  const [checks, set] = useState(blank);
+  const [result, respond] = useState<{ input: WalletChecks; issues: Check[] | null }>();
+  useEffect(
+    () =>
+      analyze({ type: "wallet", checks }, (r) =>
+        respond({ input: checks, issues: r.type === "checks" ? r.issues : null }),
+      ),
+    [checks],
+  );
+  const issues = result?.input === checks ? result.issues : undefined;
+  return (
+    <div className="lab resource-check">
+      <div className="lab-form">
+        <h3>
+          <Wallet size={21} />
+          Your wallet
+        </h3>
+        {(Object.keys(fields) as (keyof WalletChecks)[]).map((k) => (
+          <label key={k}>
+            {fields[k]}
+            <select
+              autoComplete="off"
+              value={checks[k] === null ? "unknown" : checks[k] ? "yes" : "no"}
+              onChange={(event) => {
+                const choice = event.target.value;
+                set({ ...checks, [k]: choice === "unknown" ? null : choice === "yes" });
+              }}
+            >
+              <option value="unknown">I don’t know</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+        ))}
+        <button type="button" onClick={() => set(blank)}>
+          <RotateCcw size={15} /> Reset checks
+        </button>
+      </div>
+      <div className="lab-output" aria-live="polite">
+        <h3>What to check next</h3>
+        {issues === undefined ? (
+          <p>Checking…</p>
+        ) : issues === null ? (
+          <p>Local check unavailable.</p>
+        ) : issues.length ? (
+          issues.map((key) => <p key={key}>{advice[key]}</p>)
+        ) : (
+          <p>You’ve confirmed all four items. Review the final payment details in your wallet.</p>
+        )}
+        <p>
+          These checks use your answers only. They can’t verify your wallet, balances or security.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function Resources({
+  developer,
+  openAnalysis,
+  back,
+  standalone,
+  returning,
+}: {
+  developer: boolean;
+  openAnalysis: () => void;
+  back: () => void;
+  standalone: boolean;
+  returning: boolean;
+}) {
+  const links = developer
+    ? ["Playground", "API reference", "Integration"]
+    : ["Wallet check", "Compatibility", "Migration"];
+  return (
+    <div className="landing tool-page resources" id="resource-top" tabIndex={-1}>
+      <ToolHeader back={back} returning={returning} standalone={standalone}>
+        {links.map((title, i) => (
+          <button type="button" key={title} onClick={() => go(`resource-${i}`)}>
+            {title}
+          </button>
+        ))}
+      </ToolHeader>
+      <main className="home-width">
+        <div className="resource-intro">
+          <h1 className="ts-title" tabIndex={-1} id="resource-title">
+            {developer ? "Privacy checks" : "Wallet"}
+            <br />
+            <span>{developer ? "for developers." : "readiness."}</span>
+          </h1>
+          <div>
+            <p>
+              {developer
+                ? "See what a wallet can tell its user before a payment is signed. Change the example to inspect the local SDK response."
+                : "Check the features your wallet supports and see what moving funds between shielded pools can reveal. No wallet connection required."}
+            </p>
+            <button type="button" className="lab-link" onClick={() => go("resource-0")}>
+              {developer ? "Try the SDK" : "Check my wallet"}
+              <ArrowDown size={17} />
+            </button>
+          </div>
+        </div>
+        <div id="resource-0" tabIndex={-1}>
+          {developer ? <ProposalLab developer /> : <Checklist />}
+        </div>
+        <button type="button" className="lab-link" onClick={openAnalysis}>
+          Analyze wallet pools <ArrowUpRight size={16} />
+        </button>
+        <section className="resource-spread" id="resource-1" tabIndex={-1}>
+          <div>
+            <h2>{developer ? "SDK reference." : "Wallet compatibility."}</h2>
+            <p>
+              {developer
+                ? "The TypeScript package includes the Rust engine compiled to WebAssembly. This build is a local preview."
+                : "Post-quantum transparent support by release, as reported on 22 December 2026. Other platforms and versions may differ."}
+            </p>
+            {!developer && (
+              <p>
+                These signatures change how spending is authorized. The addresses and amounts remain
+                public.
+              </p>
+            )}
+          </div>
+          {developer ? (
+            <dl>
+              {sdk.map(([name, detail]) => (
+                <div key={name}>
+                  <dt>
+                    <code>{name}()</code>
+                  </dt>
+                  <dd>{detail}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <div>
+              <table className="lab-table">
+                <thead>
+                  <tr>
+                    <th>Wallet</th>
+                    <th>Version</th>
+                    <th>PQ transparent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {registry.map(([wallet, version, status]) => (
+                    <tr key={wallet}>
+                      <th scope="row">{wallet}</th>
+                      <td>{version}</td>
+                      <td>{status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p>
+                Check your exact version with its publisher. This community snapshot is bundled with
+                the app and never refreshes in the background.
+              </p>
+            </div>
+          )}
+        </section>
+        {developer ? (
+          <section className="resource-spread" id="resource-2" tabIndex={-1}>
+            <div>
+              <h2>Before signing.</h2>
+              <p>
+                Run the SDK in your wallet. Keep the full transaction, addresses, keys and amounts
+                inside the wallet.
+              </p>
+            </div>
+            <div>
+              <h3>
+                <CodeXml size={21} />
+                Run from the repository
+              </h3>
+              <pre>pnpm build{"\n"}pnpm demo:wallet</pre>
+              <p>
+                Pass only input types, selected destination pools and change types. Use “unknown”
+                for missing information. An empty change list means there is no change.
+              </p>
+              <p>
+                Refresh the check whenever the proposal changes. For multiple steps, flag the limits
+                of each result. A visibility report cannot authorize a transaction.
+              </p>
+              <p>
+                On a restricted route, ask the wallet to review the proposal. On partial results,
+                keep the uncertainty visible.
+              </p>
+            </div>
+          </section>
+        ) : (
+          <section id="resource-2" className="resource-migration" tabIndex={-1}>
+            <h2>Moving between pools.</h2>
+            <p>
+              Compare a single Sapling to Ironwood transfer with a payment inside Ironwood. The
+              public total entering a pool may give away the amount even when both addresses are
+              shielded. This example never moves funds.
+            </p>
+            <ProposalLab />
+          </section>
+        )}
+        {developer && (
+          <section className="resource-spread">
+            <div>
+              <h2>Wallet summary.</h2>
+              <p>
+                A wallet can call assessWallet directly. Use null for any pool it cannot identify.
+                If sync is incomplete, the SDK withholds payment examples.
+              </p>
+              <p>
+                For a user-requested export, encode only these flags in a .qlens.json file. Treat it
+                as sensitive. The file has no proof of origin or freshness.
+              </p>
+            </div>
+            <div>
+              <h3>Example file · v1</h3>
+              <pre>{JSON.stringify(walletExample, null, 2)}</pre>
+              <p>
+                Run <code>pnpm demo:pools</code> to check the file and simulate three examples
+                locally.
+              </p>
+            </div>
+          </section>
+        )}
+        <section className="resource-spread">
+          <div>
+            <h2>Network rules.</h2>
+            <p>
+              Mainnet reference for this release. The app does not contact a node to check the
+              current chain tip.
+            </p>
+            {!standalone && (
+              <a className="lab-link" href="/network/" rel="noreferrer" target="_blank">
+                View network dashboard <ArrowUpRight size={16} />
+              </a>
+            )}
+          </div>
+          <div>
+            <h3>NU8 · Block 3,685,000</h3>
+            <p>
+              Activated on 17 December 2026. No new net value can enter Sapling. The old Orchard
+              pool has separate spending restrictions. An Orchard receiver can receive in Ironwood.
+            </p>
+            {!standalone ? (
+              <div className="source-list">
+                {[
+                  [
+                    "NU8 announcement",
+                    "https://forum.zcashcommunity.com/t/nu8-is-live-post-quantum-signatures-arrive-on-zcash-mainnet/60258/1",
+                  ],
+                  ["ZIP 2006 · Orchard restrictions", "https://zips.z.cash/zip-2006"],
+                  ["ZIP 316 · Unified Addresses", "https://zips.z.cash/zip-0316"],
+                  [
+                    "Community wallet report",
+                    "https://forum.zcashcommunity.com/t/nu8-updates/60063/16",
+                  ],
+                ].map(([label, url]) => (
+                  <a href={url} key={label} target="_blank" rel="noopener noreferrer">
+                    {label}
+                    <ArrowUpRight size={15} />
+                  </a>
+                ))}
+                <small>These links open external sites.</small>
+              </div>
+            ) : (
+              <p>
+                Sources include the Zcash Foundation NU8 announcement, ZIP 2006, ZIP 316 and the
+                community NU8 update of 22 December 2026.
+              </p>
+            )}
+          </div>
+        </section>
+      </main>
+      <footer className="home-width home-footer">
+        <Brand />
+        <span>Privacy Matters.</span>
+        <button type="button" onClick={() => go("resource-top")}>
+          Back to top <ArrowUp size={16} />
+        </button>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,139 @@
+.wallet-page .home-hero {
+  min-height:clamp(510px,42vw,710px);
+}
+.wallet-page .hero-message {padding-block:clamp(24px,3vw,54px) clamp(55px,5.6vw,92px)}
+.wallet-page .hero-message h1 {font-size:clamp(68px,6.65vw,112px)}
+.wallet-page .hero-message p {max-width:23em;line-height:1.55}
+.wallet-page .pc-name {margin-bottom:20px}
+.wallet-page .pc-name i {display:block;width:4px;height:4px;background:currentColor;border-radius:50%}
+.wallet-page .hero-actions {gap:clamp(18px,2.4vw,36px)}
+.wallet-page .coin-stage {width:151%;left:53%}
+.wallet-page .pause-coin {right:0}
+.wallet-page .skip-link:not(:focus) {clip-path:inset(50%)}
+.wallet-page .skip-link:focus {z-index:10}
+.wallet-section {border-top:1px solid var(--hair);padding-block:var(--section)}
+.wallet-columns {display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(36px,7vw,118px);align-items:start}
+.wallet-section h2 {max-width:11em}
+.wallet-section h3 {font-size:clamp(22px,1.84vw,30px);line-height:1.23;letter-spacing:-.03em;font-weight:555}
+.wallet-section p {font-size:clamp(16px,1.25vw,20px);color:var(--muted);max-width:45em;line-height:1.6;text-wrap:pretty}
+.wallet-section h2+p,.wallet-section p+p {margin-top:22px}
+.wallet-section h3+p,.wallet-findings p {margin-top:12px}
+.wallet-section b,.wallet-section strong {color:var(--body);font-weight:535}
+.wallet-question-head,.wallet-question-head h3,.wallet-question-head button,
+.answer-layout,.answer-options,.review-actions,.summary-actions,.wallet-refs,.wallet-refs a {
+  display:flex;
+  align-items:center;
+}
+.wallet-page .home-text-link,.wallet-refs a {color:var(--tint)}
+.wallet-page .home-text-link:hover,.wallet-question-head button:hover,.wallet-refs a:hover,.wallet-page footer button:hover {color:var(--text)}
+.wallet-columns p+.home-text-link {margin-top:16px}
+.wallet-questions {border:1px solid var(--line);border-radius:20px;background:var(--panel);padding:clamp(22px,2.5vw,41px)}
+.wallet-question-head {justify-content:space-between;gap:14px;padding-bottom:15px}
+.wallet-question-head h3,.wallet-question-head button {gap:9px}
+.wallet-question-head h3 svg {color:var(--tint)}
+.wallet-question-head button {min-height:44px;color:var(--muted);font-size:14px}
+.wallet-answer {border-top:1px solid var(--line);min-width:0}
+.answer-layout {gap:14px;justify-content:space-between;padding:15px 0}
+.answer-layout strong {display:block;font-size:clamp(16px,1.15vw,19px);color:var(--text)}
+.answer-layout small {display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.answer-options {border:1px solid var(--line);background:var(--field);border-radius:12px;padding:4px;gap:3px}
+.answer-options label {position:relative}
+.answer-options input {position:absolute;inset:0;width:100%;height:100%;cursor:pointer;opacity:0}
+.answer-options span {
+  display:grid;place-items:center;
+  min-height:40px;
+  min-width:clamp(59px,4.6vw,77px);
+  padding-inline:12px;
+  font-size:14px;font-weight:495;
+  color:var(--muted);
+  border-radius:8px;
+}
+.answer-options input:checked+span {background:var(--raised);color:var(--text)}
+.answer-options input[value="Yes"]:checked+span {color:var(--accent);background:color-mix(in srgb,var(--accent) 15%, var(--panel))}
+.answer-options input:hover+span {color:var(--accent)}
+.answer-options input:focus-visible+span {outline:2px solid var(--accent);outline-offset:1px}
+.wallet-questions>.ts-button {margin-top:16px;width:100%}
+.wallet-questions>.home-text-link {width:100%;margin-top:8px}
+.wallet-questions #wallet-error {color:var(--alert);font-size:15px;margin-top:18px}
+.wallet-findings li {display:flex;gap:clamp(16px,1.85vw,32px)}
+.wallet-findings li+li {margin-top:27px;padding-top:27px;border-top:1px solid var(--line)}
+.wallet-findings li>span {font-variant-numeric:tabular-nums;font-size:15px;margin-top:4px;color:var(--tint)}
+.wallet-findings li strong {display:block;margin-top:12px}
+.review-actions,.summary-actions,.wallet-refs {flex-wrap:wrap;gap:6px 26px;margin-top:24px}
+.review-actions button+button {color:var(--muted)}
+.wallet-routes {border-top:1px solid var(--hair);margin-top:calc(var(--section)*.74);padding-top:calc(var(--section)*.7)}
+.wallet-routes h3 {font-size:clamp(26px,2.6vw,42px);max-width:24em;text-wrap:balance}
+.wallet-routes table {width:100%;text-align:right;border-collapse:collapse;margin:30px 0 20px;font-size:clamp(15px,1.2vw,20px)}
+.wallet-routes :is(td,th) {font-weight:470;padding-block:17px;border-bottom:1px solid var(--line)}
+.wallet-routes th:first-child {text-align:left}
+.wallet-routes thead th {font-size:.92em;color:var(--muted);font-weight:430}
+.wallet-routes td[data-level="hidden"] {color:var(--mint)}
+.wallet-routes td[data-level="inferable"] {color:var(--amber)}
+.wallet-routes table+p,.summary-actions+p {font-size:15px;max-width:58em}
+.summary-actions {margin-block:24px}
+.summary-actions label {cursor:pointer;min-height:50px;position:relative}
+.summary-actions label:focus-within {outline:2px solid var(--accent);outline-offset:4px}
+.wallet-refs {margin-top:16px}
+.wallet-refs a {gap:6px;font-weight:510;min-height:44px}
+.wallet-refs small {color:var(--muted);width:100%;font-size:14px}
+.wallet-page footer button {min-height:44px}
+@media (max-width:1080px) {
+ .wallet-columns {gap:5%;grid-template-columns:minmax(0,.76fr) minmax(0,1.24fr)}
+ .wallet-page .hero-actions .ts-button {padding-inline:17px;gap:8px}
+ .answer-options span {min-width:49px;padding-inline:10px}
+ .sim-footer {flex-wrap:wrap}
+}
+@media (max-width:850px) {
+ .wallet-columns {grid-template-columns:1fr;gap:32px}
+ .wallet-section {max-width:660px;margin-inline:auto}
+ .wallet-section h2 {max-width:none}
+ .wallet-section h2+p,.wallet-section p+p {margin-top:15px}
+ .wallet-page .hero-message p {max-width:21em}
+ .wallet-routes {margin-top:48px;padding-top:42px}
+ .review-actions {margin-top:12px}
+}
+@media (max-width:760px) {
+ .wallet-page .home-hero {min-height:auto}
+ .wallet-page .hero-message {padding-block:0 40px}
+ .wallet-page .hero-message h1 {font-size:clamp(49px,12vw,76px)}
+ .wallet-page .hero-message p {max-width:24em}
+ .wallet-page .coin-stage {width:auto;left:50%;height:123%}
+ .wallet-page .hero-art {height:clamp(193px,min(64vw,33svh),343px)}
+ .wallet-page .pc-name {margin-bottom:13px}
+ .wallet-page .hero-actions {gap:18px}
+ .wallet-page .hero-actions .ts-button {min-height:48px}
+}
+@media(max-width:580px){
+ .wallet-page .home-width {width:calc(100% - 36px)}
+ .wallet-questions {padding:17px;border-radius:16px}
+ .wallet-section {padding-block:45px}
+ .wallet-answer .answer-layout {display:block;padding:14px 0}
+ .answer-layout>div:first-child {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+ .answer-layout small {font-size:12px;text-align:right}
+ .answer-options {margin-top:9px}
+ .answer-options label {flex:1}
+ .wallet-section h2 {font-size:clamp(32px,8.5vw,44px)}
+ .wallet-question-head h3 {font-size:19px}
+ .wallet-question-head button {font-size:13px;gap:5px}
+ .wallet-routes table {font-size:clamp(11.5px,3.2vw,15px)}
+ .wallet-routes :is(td,th) {padding:14px 0}
+ .wallet-findings li {gap:12px}
+ .wallet-findings li>span {font-size:13px}
+ .wallet-refs {gap:4px 17px}
+ .summary-actions {gap:5px 16px}
+ .summary-actions label {font-size:14px;gap:7px;padding-inline:12px}
+ .summary-actions a.home-text-link {font-size:14px}
+}
+@media(max-width:374px){
+ .wallet-page .home-width {width:calc(100% - 30px)}
+ .wallet-page .hero-actions {gap:9px}
+ .wallet-page .hero-actions .ts-button {padding-inline:11px}
+ .wallet-page .example-link {gap:6px}
+ .wallet-question-head h3 {font-size:17px;gap:5px}
+ .wallet-questions {padding:14px}
+ .summary-actions {gap:6px}
+ .wallet-routes table {font-size:11.5px}
+}
+@media(forced-colors:active){
+ .answer-options input:checked+span {outline:2px solid LinkText}
+}

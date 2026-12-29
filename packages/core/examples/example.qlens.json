@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "network": "mainnet",
+  "syncComplete": true,
+  "pools": {
+    "transparent": true,
+    "sapling": true,
+    "orchard": false,
+    "ironwood": true,
+    "sprout": false
+  }
+}

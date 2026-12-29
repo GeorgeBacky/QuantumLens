@@ -1,0 +1,21 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/**",
+    "tsconfig.base.json",
+    "scripts/**"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "public/network/summary.json"],
+      "outputs": ["dist/**", "out/**", "generated/**"]
+    },
+    "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true },
+    "typecheck": { "dependsOn": ["^build"] },
+    "@quantumlens/core#typecheck": { "dependsOn": ["build"] },
+    "@quantumlens/core#test": { "dependsOn": ["build"], "cache": false }
+  }
+}

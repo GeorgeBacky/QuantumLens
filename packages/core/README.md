@@ -1,0 +1,106 @@
+# @quantumlens/core
+
+Local Zcash visibility checks for mainnet. The TypeScript package bundles a Rust engine as WebAssembly. Calls are synchronous. For a web app use a short-lived worker, as in QuantumLens. No RPC, telemetry, wallet access or keys are required.
+
+## Try the alpha
+
+Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.3.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
+
+```ts
+import { assessProposal, type Proposal } from "@quantumlens/core";
+
+const summary: Proposal = {
+  inputs: ["sapling"],
+  recipients: ["ironwood"],
+  change: [],
+};
+
+const review = assessProposal(summary);
+console.log(review.recipients[0]?.amount); // "inferable" for this fixed example
+```
+
+## Wallet integration
+
+After constructing a proposal and before signing, derive a fresh summary from the wallet’s selected inputs, recipients and change. Pass only category names. Never pass a transaction, address, viewing key, memo, amount, balance or identifier. Invalidate the result as soon as the proposal changes, including after retries. On invalid input or engine failure remove the result and explain that the review is unavailable. A review does not authorize or validate a payment.
+
+Each summary describes one mainnet transaction. Supply 1–64 input classes, 1–64 recipient classes in display order, and 0–64 change classes. An empty change list means there is no change. Use `["unknown"]` if you cannot tell. Allowed classes are `ironwood`, `sapling`, `orchard` (legacy pool), `transparent`, `pqTransparent`, `shielded` (pool unknown) and `unknown`. Resolve the actual pool independently of the address receiver type. Handle multi-step proposals outside this one-step model.
+
+| Response | Interpretation |
+| --- | --- |
+| modeled | The simplified visibility model covers these classes. Confirm the full plan in the wallet. |
+| partial | Some input is unknown or the model cannot safely isolate an amount. Surface the missing information. |
+| restricted | The described route conflicts with a modeled pool restriction. Stop showing the ordinary preview and recheck the plan. |
+
+A public sender means at least one source address is public. Read each recipient’s address and amount separately. Change entries describe address exposure. Public amounts are readable directly. Inferable amounts follow from net pool changes under the stated assumptions. Hidden refers only to the modeled on-chain field. Correlation, fees, timing and disclosures outside the chain still matter. No assessment proves consensus validity, wallet support or quantum security.
+
+## Wallet pool review
+
+Use the in-process API when possible. Derive a minimal snapshot from the account the user selected. Never spread a wallet object or a backup into the snapshot. Invalidate the result on account changes, sync changes or balance updates.
+
+```ts
+import { assessWallet, type WalletSummary } from "@quantumlens/core";
+
+const summary: WalletSummary = {
+  schemaVersion: 1,
+  network: "mainnet",
+  syncComplete: true,
+  pools: {
+    transparent: true,
+    sapling: true,
+    orchard: null,
+    ironwood: true,
+    sprout: false,
+  },
+};
+
+const { status, unknown, findings, examples } = assessWallet(summary);
+```
+
+Set a pool flag to true if the wallet reports funds there and false for a known zero balance. Use null for an unavailable or combined balance. Include both ordinary and PQ transparent funds in the transparent flag. Orchard refers to the legacy pool, independent of receiver type. If the wallet cannot distinguish it from Ironwood, leave both unknown.
+
+| Status | Wallet behavior |
+| --- | --- |
+| syncRequired | Sync is incomplete or unknown. Suppress pool findings and payment examples. |
+| partial | Keep unknown categories visible. Examples cover supported sources explicitly reported present. |
+| reviewed | Every flag has an answer. This does not certify balances, spendability, readiness or safety. |
+
+Each example calls the Rust proposal engine for a single source, one Ironwood payment and no change. The output shows modeled on-chain visibility. [ZIP 219](https://zips.z.cash/zip-0219) covers Sapling inflows and [ZIP 2006](https://zips.z.cash/zip-2006) covers the old Orchard pool. Sprout has no payment example under [NU7](https://zips.z.cash/zip-0259). These examples do not recommend moving funds.
+
+### Optional exchange file
+
+The experimental `.qlens.json` format uses the object above. All fields are required. No extra fields, duplicate keys or escaped strings are allowed. The file is ASCII JSON up to 4,096 bytes. Use `encodeWalletSummary(summary)` for a user-requested export. The encoder and reviewer throw a generic TypeError on invalid input. Check file size before reading. `parseWalletSummary(text)` returns a summary or null. Clear previous results on failure.
+
+The plaintext flags are sensitive. A file cannot prove identity, freshness or integrity. Do not log, automatically save or transmit it. Run `node node_modules/@quantumlens/core/examples/pools.mjs` to verify the synthetic fixture and inspect [example.qlens.json](examples/example.qlens.json).
+
+## Public mainnet upgrade reference
+
+```ts
+import { assessMainnet, reviewedOn } from "@quantumlens/core/upgrades";
+
+const check = assessMainnet(3685000, "42e13092");
+console.log(check.reference?.name, check.comparison, reviewedOn);
+```
+
+This separate entry point needs no WASM or network. Supply a mainnet block height and optionally the reported branch ID **for that same block**. The height must fit an unsigned 32-bit integer. The branch must be eight hexadecimal digits with an optional 0x prefix. Invalid input throws. The result uses the latest listed activation at or below the supplied height.
+
+| Comparison | Meaning |
+| --- | --- |
+| match | The supplied ID agrees with the listed upgrade. |
+| mismatch | The ID differs. The reference may be outdated or the observation inaccurate. |
+| unavailable | The caller supplied only a height in the covered period. |
+| unlisted | The height precedes the first listed activation. The reference is null. |
+
+The read-only `mainnetUpgrades` array lists [NU8](https://zips.z.cash/zip-0280), [NU7](https://zips.z.cash/zip-0259) and [NU6.3](https://zips.z.cash/zip-0258), newest first. Check `reviewedOn` and refresh the software before relying on newer upgrades. This helper cannot establish wallet compatibility, synchronization or consensus. Never use it to pick a branch for signing.
+
+## Other exports
+
+- `inspectAddress(address)` returns decoded metadata or null. A successful decode does not establish ownership.
+- `inspectPaymentOptions(address)` lists hypothetical choices. Check the limitation and each option’s restrictedSources before rendering bySource. Unified Addresses can support multiple receivers.
+- `simulateTransaction({from, to, amount?})` models a single recipient without cross-pool movement or additional public outputs. Supply an optional decimal string with at most eight fractional digits.
+- `checkReadiness({synced, nu8, ironwood, pqReceive})` accepts booleans or null. Results are prompts based on self-reported features.
+
+Invalid proposal and readiness summaries raise TypeError. Invalid decimal amounts raise RangeError. Never log inputs or raw exceptions. Alpha APIs may change. Pin the exact version and review the changelog.
+
+## Rules and provenance
+
+The [Zcash Foundation NU8 announcement](https://forum.zcashcommunity.com/t/nu8-is-live-post-quantum-signatures-arrive-on-zcash-mainnet/60258/1) describes the Sapling net deposit restriction and transparent PQ support. [ZIP 2006](https://zips.z.cash/zip-2006) covers the old Orchard pool. [ZIP 316](https://zips.z.cash/zip-0316) describes receiver choice. Review [Zcash privacy guidance](https://zcash.readthedocs.io/en/latest/rtd_pages/privacy_recommendations_best_practices.html) for the limits of on-chain analysis.
