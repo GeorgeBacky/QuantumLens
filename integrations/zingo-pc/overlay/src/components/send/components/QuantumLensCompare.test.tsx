@@ -160,9 +160,15 @@ it("never displays exceptions and ignores replies after an edit, even for the sa
   expect(button("Compare")).toBeDisabled();
   enter("other");
   enter(address);
+  expect(button("Keep original")).toBeDisabled();
+  expect(button("Compare")).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => resolve(JSON.stringify(reply)));
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(button("Keep original")).toBeEnabled();
   fireEvent.click(button("Compare"));
   await screen.findByText(/comparison unavailable/i);
-  await act(async () => resolve(JSON.stringify(reply)));
   expect(screen.getByRole("status")).toHaveTextContent(/unavailable/i);
   expect(document.body).not.toHaveTextContent("private-detail");
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -182,7 +188,11 @@ it("drops slow comparisons on timeout and releases the hold on review expiry or 
   act(() => {
     jest.advanceTimersByTime(30000);
   });
+  expect(button("Keep original")).toBeDisabled();
+  expect(button("Compare")).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(/waiting for the wallet/i);
   await act(async () => finish(JSON.stringify(reply)));
+  expect(button("Keep original")).toBeEnabled();
   expect(screen.getByRole("status")).toHaveTextContent(/unavailable/i);
   fireEvent.click(button("Compare"));
   rerender(<QuantumLensCompare {...props} review={{ ...original, reviewId: "local-2" }} />);

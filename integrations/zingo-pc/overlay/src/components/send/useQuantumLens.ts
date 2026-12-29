@@ -17,6 +17,14 @@ export function cancelReview(reviewId: string) {
 // Zingo holds one native review. Preserve request order even across remounts.
 let previews = Promise.resolve();
 
+// A closed comparison can still own the native preview slot. A reopened
+// confirmation must wait for that call, including after a timeout or rejection.
+export function previewAlternative(reviewId: string, address: string) {
+  const pending = native.send(JSON.stringify({ kind: "quantumlens-compare", reviewId, address }));
+  previews = Promise.allSettled([previews, pending]).then(() => undefined);
+  return pending;
+}
+
 export function useQuantumLens(enabled: boolean, payments: SendManyJsonType[], identity: string, rows: number) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ key: string; ticket: Ticket | null } | null>(null);

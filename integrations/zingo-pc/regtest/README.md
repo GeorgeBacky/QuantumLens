@@ -73,6 +73,17 @@ The same unsigned tests also derive a transparent address and a Unified Address 
 
 `check.py` requires all six reviews and [both comparison records](comparisons.json) exactly once. Index 1 means the second proposal. A null index means no recommendation. Fees depend on the proposal and are independent of the privacy decision. A matching public receiver alone cannot establish ownership in a real payment. The test controls both recipient addresses by construction.
 
+## Run only the unsigned checks on Windows
+
+Use the [Windows test runner build](SIGNING.md#build-the-test-runner) and a fresh pair of 110-block fixtures in WSL Ubuntu. Use Node 22.18 or later. Set `$exe` to the verified test executable, `$work` to the absolute Linux fixture directory and `$digest` to the trusted build's SHA-256. Keep the WSL shell open.
+
+```powershell
+node integrations/zingo-pc/regtest/compare.mjs "$exe" "$work" "$digest"
+if ($LASTEXITCODE) { throw "Unsigned comparison failed" }
+```
+
+The runner checks the binary digest, verifies both chains before and after the wallet tests and requires identical fixture state. It runs only `loopback_regtest_` and omits the signing opt-in even if set in the parent shell. Output contains build metadata, the review count and the two validated comparison summaries. Run `python3 -IB regtest.py stop "$work"` in WSL after testing, including on failure.
+
 ## Evidence and limits
 
 Verification checks loopback listeners, the regtest genesis hash, active consensus branch, zero peers, an empty mempool and the presence of only a mining reward in every block. It also checks the indexer’s chain name, contiguous compact blocks from genesis, Ironwood commitment counts, tip hash and height against Zebra. Zebra labels the chain `test` on its blockchain-info RPC. The regtest genesis hash and lightwalletd’s `regtest` response distinguish these local fixtures. Heights come from actual blocks, independent of the node’s time-based estimate.

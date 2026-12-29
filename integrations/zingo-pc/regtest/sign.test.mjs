@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import comparisons from "./comparisons.json" with { type: "json" };
 import fixtures from "./results.json" with { type: "json" };
-import { receipts, verifyComparisons, verifyProposals } from "./sign.mjs";
+import {
+  checkUnsigned,
+  receipts,
+  runnerEnvironment,
+  verifyComparisons,
+  verifyProposals,
+} from "./sign.mjs";
 
 const branch = "42e13092";
 const examples = [
@@ -24,6 +30,37 @@ function harness() {
   );
   return { ...reader, confirmed };
 }
+
+test("the unsigned runner has fixed endpoints and no signing opt-in or inherited secrets", () => {
+  const env = runnerEnvironment("loopback_regtest_", {
+    TEMP: "temp",
+    QUANTUMLENS_REGTEST_SIGN: "1",
+    QUANTUMLENS_REGTEST_NU8_PORT: "9999",
+    HTTP_PROXY: "private",
+    SECRET: "private",
+  });
+  assert.deepEqual(env, {
+    TEMP: "temp",
+    QUANTUMLENS_REGTEST_NU63_PORT: "19067",
+    QUANTUMLENS_REGTEST_NU8_PORT: "19167",
+    RAYON_NUM_THREADS: "6",
+    NO_PROXY: "*",
+  });
+  assert.throws(() => runnerEnvironment("", {}));
+  assert.throws(() => runnerEnvironment("signed_regtest_nu8", {}));
+  assert.equal(
+    runnerEnvironment("signed_regtest_nu63", { QUANTUMLENS_REGTEST_SIGN: "1" })
+      .QUANTUMLENS_REGTEST_SIGN,
+    "1",
+  );
+});
+
+test("reject a wrong executable digest before contacting a node", async () => {
+  await assert.rejects(
+    checkUnsigned([import.meta.filename, "/fixture", "0".repeat(64)]),
+    /Unexpected test executable/,
+  );
+});
 
 test("require every proposal exactly once before signing", () => {
   verifyProposals(fixtures.toReversed());

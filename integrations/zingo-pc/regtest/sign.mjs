@@ -127,20 +127,31 @@ export function receipts(branch, mine, confirmed) {
   };
 }
 
-async function run(exe, filter, onLine) {
+export function runnerEnvironment(filter, source) {
   // No shell, wallet path, custom indexer, inherited proxy or secret is needed.
   const env = {
-    QUANTUMLENS_REGTEST_SIGN: "1",
     QUANTUMLENS_REGTEST_NU63_PORT: "19067",
     QUANTUMLENS_REGTEST_NU8_PORT: "19167",
     RAYON_NUM_THREADS: "6",
     NO_PROXY: "*",
   };
-  for (const key of ["SystemRoot", "TEMP", "TMP", "TMPDIR"]) {
-    if (process.env[key]) env[key] = process.env[key];
+  if (filter !== "loopback_regtest_") {
+    check(
+      ["signed_regtest_nu63", "signed_regtest_nu8"].includes(filter) &&
+        source.QUANTUMLENS_REGTEST_SIGN === "1",
+      "Missing explicit regtest signing opt-in or invalid test filter",
+    );
+    env.QUANTUMLENS_REGTEST_SIGN = "1";
   }
+  for (const key of ["SystemRoot", "TEMP", "TMP", "TMPDIR"]) {
+    if (source[key]) env[key] = source[key];
+  }
+  return env;
+}
+
+async function run(exe, filter, onLine) {
   const child = spawn(exe, [filter, "--ignored", "--nocapture", "--test-threads=1"], {
-    env,
+    env: runnerEnvironment(filter, process.env),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
     timeout: 1800000,
@@ -164,16 +175,10 @@ async function run(exe, filter, onLine) {
   }
 }
 
-async function main() {
-  const [binary, work, digest, ...rest] = process.argv.slice(2);
+export async function checkUnsigned([binary, work, digest, ...rest]) {
   check(
-    // biome-ignore lint/suspicious/noUndeclaredEnvVars: Manual opt-in outside Turbo. Never forward to build tasks.
-    process.env.QUANTUMLENS_REGTEST_SIGN === "1" &&
-      binary &&
-      work?.startsWith("/") &&
-      /^[a-f0-9]{64}$/i.test(digest) &&
-      !rest.length,
-    "Set the explicit signing opt-in and supply the test executable, Linux fixture directory and trusted SHA-256.",
+    binary && work?.startsWith("/") && /^[a-f0-9]{64}$/i.test(digest) && !rest.length,
+    "Supply the test executable, Linux fixture directory and trusted SHA-256.",
   );
   const exe = realpathSync(binary);
   const sha256 = createHash("sha256").update(readFileSync(exe)).digest("hex");
@@ -197,6 +202,30 @@ async function main() {
   });
   verifyProposals(seen);
   verifyComparisons(compared);
+  const after = mine("verify");
+  check(isDeepStrictEqual(preflight.fixtures, after.fixtures), "Regtest changed during comparison");
+  // Return only reviewed fixture fields for the report. Never forward raw wallet output.
+  return {
+    exe,
+    mine,
+    sha256,
+    report: {
+      platform: process.platform,
+      arch: process.arch,
+      sha256,
+      reviews: seen.length,
+      comparisons,
+    },
+  };
+}
+
+async function main() {
+  check(
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: Manual opt-in outside Turbo. Never forward to build tasks.
+    process.env.QUANTUMLENS_REGTEST_SIGN === "1",
+    "Set the explicit signing opt-in to run signed regtest tests.",
+  );
+  const { exe, sha256, mine } = await checkUnsigned(process.argv.slice(2));
   console.error("Six unsigned reviews and two comparisons match the recorded fixtures.");
   const rows = [];
   const confirmed = {};

@@ -1,9 +1,9 @@
 import React, { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeftRightIcon } from "lucide-react";
-import { native } from "../../../electronBridge";
 import Button from "../../ui/Button";
 import { Inset } from "../../ui/Card";
 import { parseReview, type PrivacyReview, type WalletReview } from "../quantumLens";
+import { previewAlternative } from "../useQuantumLens";
 import styles from "./QuantumLensCompare.module.css";
 
 type Props = {
@@ -106,6 +106,7 @@ export function QuantumLensCompare({ review, disabled, onBusy, onEdit }: Props) 
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [open, setOpen] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [state, setState] = useState<"empty" | "invalid" | "ready" | "pending" | "error" | Result>("empty");
   const invalidate = useCallback(() => {
     generation.current++;
@@ -138,9 +139,10 @@ export function QuantumLensCompare({ review, disabled, onBusy, onEdit }: Props) 
   };
   const compare = async () => {
     const address = input.current?.value;
-    if (!open || disabled || state === "pending" || !address || !/^[!-~]{1,2048}$/.test(address)) return;
+    if (!open || disabled || waiting || !address || !/^[!-~]{1,2048}$/.test(address)) return;
     invalidate();
     const request = generation.current;
+    setWaiting(true);
     setState("pending");
     timer.current = setTimeout(() => {
       invalidate();
@@ -148,13 +150,14 @@ export function QuantumLensCompare({ review, disabled, onBusy, onEdit }: Props) 
     }, 30_000);
     let response: Result | null = null;
     try {
-      const raw = await native.send(
-        JSON.stringify({ kind: "quantumlens-compare", reviewId: review.reviewId, address }),
-      );
+      const raw = await previewAlternative(review.reviewId, address);
       if (request !== generation.current) return;
       response = parseComparison(raw, review);
     } catch {
       // Transport failures and native diagnostics can include private details.
+    } finally {
+      // Editing or timing out invalidates the response, not the native call.
+      setWaiting(false);
     }
     if (request === generation.current) {
       invalidate();
@@ -200,23 +203,24 @@ export function QuantumLensCompare({ review, disabled, onBusy, onEdit }: Props) 
         <Button
           variant="secondary"
           size="small"
-          busy={state === "pending"}
-          disabled={disabled || state === "empty" || state === "invalid"}
+          busy={waiting}
+          disabled={disabled || waiting || state === "empty" || state === "invalid"}
           onClick={compare}
         >
           Compare
         </Button>
       </div>
       <div role="status" className={state === "error" || state === "invalid" ? styles.warning : undefined}>
-        {state === "invalid" && "Enter the full address without spaces."}
+        {waiting && state !== "pending" && "Waiting for the wallet. You can cancel this review."}
+        {!waiting && state === "invalid" && "Enter the full address without spaces."}
         {state === "pending" && "Comparing payment options…"}
-        {state === "error" && "Comparison unavailable. Check the address and review the payment again."}
+        {!waiting && state === "error" && "Comparison unavailable. Check the address and review the payment again."}
         {result && explanation[result.decision]}
       </div>
       {result && <Comparison before={review.privacy} fee={review.fee} result={result} />}
       <div className={styles.actions}>
         <span>Your payment is unchanged.</span>
-        <Button variant="quiet" size="small" onClick={close}>
+        <Button variant="quiet" size="small" disabled={waiting} onClick={close}>
           Keep original
         </Button>
         {result && (
