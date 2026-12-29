@@ -1,5 +1,7 @@
 # Confirm a Zingo PC payment on Windows regtest
 
+For a real Windows Hello prompt in the Electron confirmation flow, use the [separate interactive scenario](../hello/README.md). The native tests below run without user interaction.
+
 This opt-in exercise signs and submits real transactions to two disposable local chains. **Use only the supplied public test vectors.** Neither test accepts an existing profile, arbitrary network, mnemonic or payment request. No public network or real funds are needed.
 
 The Windows x64 process runs the PC wallet's Rust tests. It uses `prepare_reviewed`, Zingolib's `send_stored_proposal(true)` and the sender and recipient wallets. Zebra and lightwalletd run in Ubuntu on WSL2. The SDK only assesses the proposal. This does not exercise clicking through Electron, the native JavaScript binding, Windows Hello, an installed build or a hardware signer. The Electron handlers have a [separate deterministic suite](../overlay/scripts/quantumlens-ipc.test.js).

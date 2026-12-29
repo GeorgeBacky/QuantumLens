@@ -5,6 +5,8 @@ It changes a separate checkout. It never patches an installed wallet. Zingo has 
 
 Start with the [review draft](REVIEW.md), [external audit scope](AUDIT.md) or [Windows x64 instructions](windows/README.md). The desktop preview replays six sanitized reports. The separate [signing procedure](regtest/SIGNING.md) connects a disposable native wallet to local regtest indexers.
 
+Use the [dedicated Windows Hello test](hello/README.md) to check one recommended payment through the Electron confirmation screen, device verification, native signing and recipient recovery. The packaged offline replay cannot perform this test.
+
 ## What users see
 
 Send and the dashboard's Quick Send share one confirmation screen. After Zingo checks the recipient names, the screen shows the wallet's proposed fee, total and a **QuantumLens Privacy Review**. The panel explains which recipient addresses and amounts may be visible on the blockchain. It also covers the sender address, change addresses and fee. The form's early estimate is replaced by the proposal review at confirmation.

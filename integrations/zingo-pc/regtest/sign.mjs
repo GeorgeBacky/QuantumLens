@@ -33,7 +33,7 @@ function command(program, args, input) {
   return result.stdout.trim();
 }
 
-function miner(work) {
+export function miner(work) {
   const file = join(import.meta.dirname, "regtest.py");
   const script = windows ? command("wsl.exe", [...wsl, "wslpath", "-u", file]) : file;
   return (action, data) => {

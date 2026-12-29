@@ -17,7 +17,7 @@ class FinalHistory(unittest.TestCase):
             "ironwood": {"actions": [{}, {}], "valueBalanceZat": 2000},
         }
 
-    def verify(self, request, recommended=True):
+    def verify(self, request, recommended=True, hello=False):
         def block(port, method, params):
             height, level = params
             if level == 2:
@@ -31,7 +31,18 @@ class FinalHistory(unittest.TestCase):
 
         with patch.object(regtest, "endpoints"), patch.object(regtest, "checked", tip), \
                 patch.object(regtest, "rpc", block):
-            return regtest.signed_tips(request, recommended=recommended)
+            return regtest.signed_tips(request, recommended=recommended, hello=hello)
+
+    def test_device_confirmation_mines_exactly_one_payment(self):
+        self.tips[19132] = 111
+        single = {"37a5165b": [], "42e13092": self.payments[:1]}
+        self.assertEqual(self.verify(single, hello=True)["42e13092"]["confirmed"], 1)
+        with self.assertRaises(ValueError):
+            self.verify(single)
+        with self.assertRaises(ValueError):
+            self.verify(self.request, hello=True)
+        with self.assertRaises(ValueError):
+            self.verify(single, recommended=False, hello=True)
 
     def test_require_the_two_approved_transactions_in_order_and_an_untouched_inactive_chain(self):
         self.assertEqual(self.verify(self.request), {

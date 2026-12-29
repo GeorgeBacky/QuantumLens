@@ -143,9 +143,11 @@ def check_recommended_block(port, height, txid):
         raise ValueError("Unexpected pools or fee in mined recommendation")
 
 
-def signed_tips(expected, *, recommended=False):
+def signed_tips(expected, *, recommended=False, hello=False):
     """Verify every block, with separate fixed counts for the two signing tests."""
-    counts = {"37a5165b": 0, "42e13092": 2} if recommended else dict.fromkeys(BRANCHES.values(), 4)
+    if hello and not recommended:
+        raise ValueError("Device verification requires a recommended payment")
+    counts = {"37a5165b": 0, "42e13092": 1 if hello else 2} if recommended else dict.fromkeys(BRANCHES.values(), 4)
     if not isinstance(expected, dict) or expected.keys() != counts.keys():
         raise ValueError("Unexpected signing branches")
     tips = {}
@@ -348,7 +350,7 @@ def verify():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=[
-        "start", "verify", "include", "signed-tips", "recommended-tips", "stop",
+        "start", "verify", "include", "signed-tips", "recommended-tips", "hello-tips", "stop",
     ])
     parser.add_argument("work", type=Path)
     parser.add_argument("--blocks", type=int, default=110)
@@ -370,8 +372,9 @@ def main():
     if args.command == "include":
         print(json.dumps(include(json.load(sys.stdin))))
         return
-    if args.command in ("signed-tips", "recommended-tips"):
-        print(json.dumps(signed_tips(json.load(sys.stdin), recommended=args.command == "recommended-tips")))
+    if args.command in ("signed-tips", "recommended-tips", "hello-tips"):
+        print(json.dumps(signed_tips(json.load(sys.stdin), recommended=args.command != "signed-tips",
+                                     hello=args.command == "hello-tips")))
         return
     if args.command == "start":
         for port in FIXTURES.values():
