@@ -1,5 +1,7 @@
 # @quantumlens/core
 
+**TypeScript · Rust / WebAssembly · [MIT](LICENSE)** · [Dependency notices](THIRD_PARTY_NOTICES.txt)
+
 Local Zcash visibility checks for mainnet. The TypeScript package bundles a synchronous Rust engine as WebAssembly. Both preview APIs accept asynchronous adapters. For a web app use a short-lived worker. No RPC, telemetry, wallet access or keys are required.
 
 ## Try the alpha

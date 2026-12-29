@@ -47,6 +47,9 @@ const licenses = await Promise.all(
 licenses.push(await readFile("app/fonts/OFL.txt", "utf8"));
 const qrLicense = await readFile("node_modules/jsqr/LICENSE", "utf8");
 licenses.push(qrLicense);
+licenses.push(await readFile("../../LICENSE", "utf8"));
+licenses.push(await readFile("../../packages/core/THIRD_PARTY_NOTICES.txt", "utf8"));
+if (licenses.some((license) => /--!?>/.test(license))) throw new Error("Unsafe license comment");
 await writeFile("out/jsqr-license.txt", qrLicense);
 const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">

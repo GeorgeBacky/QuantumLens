@@ -60,6 +60,14 @@ jobs:
       - run: pnpm demo:preview
       - run: pnpm release:prepare
       - run: pnpm release:check
+      - name: Check licenses in the packed SDK
+        run: |
+          cargo fetch --locked --target wasm32-unknown-unknown
+          node packages/core/scripts/notices.mjs --check
+          cmp LICENSE packages/core/LICENSE
+          cmp LICENSE crates/quantum-core/LICENSE
+          tar -xOf dist/release/quantumlens-core-*.tgz package/LICENSE | cmp LICENSE -
+          tar -xOf dist/release/quantumlens-core-*.tgz package/THIRD_PARTY_NOTICES.txt | cmp packages/core/THIRD_PARTY_NOTICES.txt -
       - run: pnpm stage:site
       - name: Verify the archive outside the workspace
         run: |

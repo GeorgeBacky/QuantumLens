@@ -16,6 +16,11 @@ const local = [
   ".agents/skills/local/SKILL.md",
   "wallet.dat",
   "backup/wallet.db",
+  "regtest/zingo-wallet.dat",
+  "regtest/zingo-regtest.exe",
+  "regtest/NU8/zebra.toml",
+  "build/native.node",
+  "downloads/Zingo-PC.zip",
   "private/seed.txt",
   "downloads/report.qlens.json",
   "packages/core/examples/personal.qlens.json",
@@ -40,6 +45,9 @@ const local = [
   "dist/beta-example/site.sha256",
 ];
 const source = [
+  "LICENSE",
+  "packages/core/LICENSE",
+  "integrations/zingo-pc/regtest/sign.mjs",
   "Cargo.lock",
   "pnpm-lock.yaml",
   ".github/workflows/verify.yml",
