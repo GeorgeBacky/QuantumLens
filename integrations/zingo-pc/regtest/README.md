@@ -84,6 +84,8 @@ if ($LASTEXITCODE) { throw "Unsigned comparison failed" }
 
 The runner checks the binary digest, verifies both chains before and after the wallet tests and requires identical fixture state. It runs only `loopback_regtest_` and omits the signing opt-in even if set in the parent shell. Output contains build metadata, the review count and the two validated comparison summaries. Run `python3 -IB regtest.py stop "$work"` in WSL after testing, including on failure.
 
+For actual signing, submission, block inclusion and recovery of the two recommended payments, use the [separate opt-in scenario](SIGNING.md#sign-the-recommended-payments) on fresh chains.
+
 ## Evidence and limits
 
 Verification checks loopback listeners, the regtest genesis hash, active consensus branch, zero peers, an empty mempool and the presence of only a mining reward in every block. It also checks the indexer’s chain name, contiguous compact blocks from genesis, Ironwood commitment counts, tip hash and height against Zebra. Zebra labels the chain `test` on its blockchain-info RPC. The regtest genesis hash and lightwalletd’s `regtest` response distinguish these local fixtures. Heights come from actual blocks, independent of the node’s time-based estimate.

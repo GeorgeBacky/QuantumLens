@@ -82,6 +82,35 @@ it("compares locally on request, preserves the original and never hands the addr
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+it("clears a successful recommendation when a new review replaces the original", async () => {
+  send.mockResolvedValue(JSON.stringify(reply));
+  const { props, rerender } = open();
+  fireEvent.click(button("Compare"));
+  await screen.findByRole("table");
+  expect(button("Edit payment")).toBeEnabled();
+
+  const review = { ...original, reviewId: "local-2" };
+  rerender(<QuantumLensCompare {...props} review={review} />);
+  expect(props.onBusy.mock.calls).toEqual([[true], [false]]);
+  fireEvent.click(button("Compare a Unified Address"));
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit payment" })).not.toBeInTheDocument();
+  expect(button("Compare")).toBeDisabled();
+  expect(send).toHaveBeenCalledTimes(1);
+
+  enter(address);
+  fireEvent.click(button("Compare"));
+  await screen.findByRole("table");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(send.mock.calls[1][0])).toStrictEqual({
+    kind: "quantumlens-compare",
+    reviewId: review.reviewId,
+    address,
+  });
+  expect(props.onEdit).not.toHaveBeenCalled();
+});
+
 it("describes a tradeoff and a partial result without selecting either plan", async () => {
   const alternative = { ...privacy, sender: "public", change: ["public"] };
   send.mockResolvedValueOnce(

@@ -6,6 +6,8 @@ The [reproduction guide](README.md) targets [Zingo PC 3.1.2 build 212](https://g
 
 ## What we verified
 
+The [recommendation signing scenario](regtest/SIGNING.md#sign-the-recommended-payments) exercises two fresh reviews for the same recipient. A separate renderer test checks that **Edit payment** leaves the original address unchanged, requires manual entry and authorizes only the new review with its updated fee. The renderer test uses a simulated bridge. The native scenario uses actual wallet signing and mined payments.
+
 The [loopback tests](regtest/README.md) ran against two local Zebra chains at height 110 with separate lightwalletd indexes. The client verified each branch, scanned the blocks and disconnected. Each selected input came from a confirmed mining reward. For each of six proposals, the test validated the quote, re-created the plan, discarded it before signing and rejected reuse. The NU8 mixed batch left the shielded amount unknown. The NU6.3 cases displayed no NU8 estimate. No ordinary transactions entered either chain.
 
 See the [six public results](regtest/results.json) for the exact fields and fees. The [Windows guide](windows/README.md) separates the executable’s offline replay from the full PC client. The replay uses the real confirmation component with recorded results and fictional addresses.

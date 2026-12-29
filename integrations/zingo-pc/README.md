@@ -29,7 +29,7 @@ The model applies at NU8 on mainnet. Regtest is marked as a simulation. Testnet 
 
 The [native adapter](overlay/native/src/quantumlens_compare.rs) requires the same network and legacy public receiver. It rejects unsupported receivers and metadata. Zingo reselects the original plan, checks it against the live review, then previews the same amount using the entire Unified Address. Only a shielded destination with compatible proposal settings can proceed. The [Rust recommendation engine](../../crates/quantum-core/src/recommendation.rs) receives the two ordered sets of pool categories. It can report a tradeoff or incomplete information. Fees come from Zingo separately and do not determine the privacy recommendation.
 
-See the [unsigned regtest results](regtest/comparisons.json) and the [offline demo instructions](windows/README.md).
+See the [unsigned regtest results](regtest/comparisons.json), [offline demo instructions](windows/README.md) and [opt-in recommendation signing tests](regtest/SIGNING.md#sign-the-recommended-payments). The latter exercise two independent NU8 choices through native signing, submission, block inclusion and recipient recovery. NU6.3 must finish without a payment.
 
 ## Trust boundaries
 

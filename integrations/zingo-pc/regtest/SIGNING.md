@@ -4,6 +4,40 @@ This opt-in exercise signs and submits real transactions to two disposable local
 
 The Windows x64 process runs the PC wallet's Rust tests. It uses `prepare_reviewed`, Zingolib's `send_stored_proposal(true)` and the sender and recipient wallets. Zebra and lightwalletd run in Ubuntu on WSL2. The SDK only assesses the proposal. This does not exercise clicking through Electron, the native JavaScript binding, Windows Hello, an installed build or a hardware signer. The Electron handlers have a [separate deterministic suite](../overlay/scripts/quantumlens-ipc.test.js).
 
+## Sign the recommended payments
+
+Use **one signing scenario per fresh pair of chains**. The recommendation scenario below and the four-payment regression scenario later in this guide have different final heights. Both require the [test runner](#build-the-test-runner) and the [110-block fixtures](#run-on-a-fresh-pair-of-chains). Stop after starting the fixtures and printing the Linux working directory. For recommendations, use the following command in place of `sign.mjs`.
+
+The runner checks its executable digest and both local chains, then verifies six unsigned reviews and two comparisons. It runs the inactive branch first. The comparison must be unavailable, the old review must be discarded and a fresh recipient scan must show zero payments. Only then can it run the two NU8 cases.
+
+| Branch | Height | Payment | Expected result |
+| --- | ---: | --- | --- |
+| NU6.3 | 110 | No payment | No recommendation, submission or receipt |
+| NU8 | 111 | 0.25 test ZEC | Shielded receipt and 2,000 zat fee |
+| NU8 | 112 | 0.05 test ZEC | Separate shielded receipt and 2,000 zat fee |
+
+For each NU8 payment the test asks Zingo to preview a public payment and the full Unified Address of the same disposable recipient. The SDK must recommend the second option. The test tries to reuse the original approval for the edit and requires rejection. It then obtains a new review, checks the complete selected plan, confirms once and rejects reuse. This models an explicit user choice. The SDK cannot authorize a spend.
+
+Run from the QuantumLens checkout in a fresh PowerShell session with Node 22.18 or later. Set `$exe`, `$work` and `$digest` as described below.
+
+```powershell
+$env:QUANTUMLENS_REGTEST_SIGN = "1"
+$env:QUANTUMLENS_REGTEST_RECOMMEND = "1"
+try {
+    node integrations/zingo-pc/regtest/recommend.mjs "$exe" "$work" "$digest"
+    if ($LASTEXITCODE) { throw "Recommendation test failed. Stop both chains." }
+} finally {
+    Remove-Item Env:QUANTUMLENS_REGTEST_RECOMMEND -ErrorAction SilentlyContinue
+    Remove-Item Env:QUANTUMLENS_REGTEST_SIGN -ErrorAction SilentlyContinue
+}
+```
+
+On Linux, build the test executable with the same Cargo features and `proving.toml`, omitting the Windows target. Use its verified path and digest in the same command with both environment variables scoped to the Node process.
+
+Zebra must mine exactly one submitted transaction per new block. The sender checks each confirmation and fee. A fresh recipient wallet independently recovers both amounts at the expected heights, checks transaction IDs and empty memos, and finds no transparent payment. The final `recommended-tips` check reads every block on both chains. It checks the two decoded transactions for the expected Ironwood actions, fee and absence of public inputs and outputs. A successful summary contains two receipts on NU8, none on NU6.3, zero peers and empty mempools. Only a zero exit and the complete report count as success.
+
+Always run `python3 -IB regtest.py stop "$work"` from the fixture directory in WSL after the run. Use fresh chains for another run. Never resubmit an uncertain payment.
+
 ## What counts as a pass
 
 The runner first checks each chain's genesis, branch, tip, zero peers, loopback listeners and empty mempool. It requires the [six unsigned reviews](results.json) and [two comparisons](comparisons.json) to match the recorded fixtures before starting a signing test. It then runs each network on a fresh wallet funded by the 110 mined rewards. The comparison itself never signs or submits either option.

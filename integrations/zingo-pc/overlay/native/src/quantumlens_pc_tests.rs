@@ -1,5 +1,5 @@
-//! Disposable test wallets only. Signing requires an ignored signed_regtest
-//! test, the explicit opt-in and one of the two fixed loopback fixtures.
+//! Disposable test wallets only. Signing requires an ignored test, explicit
+//! opt-in and one of the two fixed loopback fixtures.
 use super::*;
 use std::collections::BTreeMap;
 use zcash_address::{ToAddress as _, ZcashAddress};
@@ -357,7 +357,8 @@ mod fixtures {
         let step = plan.steps().first();
         assert!(step.transaction_request() == &payment_request(rows).unwrap());
         let payment = &step.transaction_request().payments()[&0];
-        assert!(payment.amount() == Some(Zatoshis::const_from_u64(25_000_000)));
+        assert!(payment.amount().unwrap().into_u64() == rows[0]["amount"].as_u64().unwrap());
+        assert!(payment.recipient_address().encode() == rows[0]["address"].as_str().unwrap());
         assert!(payment.memo().is_none());
         assert!(step.transparent_inputs().is_empty());
         assert!(step
@@ -956,9 +957,12 @@ mod fixtures {
     async fn check_received_payments(
         recipient: &mut LightClient,
         uri: &http::Uri,
-        expected: [(TxId, u32); 2],
-    ) {
-        use pepper_sync::wallet::IronwoodNote;
+        height: u32,
+        expected: &[(TxId, u32, u64)],
+        memo: Option<&str>,
+    ) -> usize {
+        use pepper_sync::wallet::{IronwoodNote, NoteInterface};
+        use zcash_protocol::memo::Memo;
 
         let info = recipient
             .info()
@@ -967,8 +971,8 @@ mod fixtures {
         assert_eq!(info.server_uri, *uri);
         assert_eq!(info.chain_name, "regtest");
         assert_eq!(info.sapling_activation_height, 1);
-        assert_eq!(info.latest_block_height, 114);
-        let tip = BlockHeight::from_u32(114);
+        assert_eq!(info.latest_block_height, u64::from(height));
+        let tip = BlockHeight::from_u32(height);
         let branch = u32::from(BranchId::for_height(&recipient.chain_type(), tip));
         assert_eq!(info.consensus_branch_id, format!("{branch:08x}"));
         let synced =
@@ -977,16 +981,21 @@ mod fixtures {
                 .expect("recipient sync timed out")
                 .expect("recipient regtest sync");
         assert_eq!(synced.sync_end_height, tip);
-        assert_eq!(synced.blocks_scanned, 114);
+        assert_eq!(synced.blocks_scanned, height);
         recipient.go_offline().await;
 
-        let notes = recipient
-            .wallet()
-            .read()
-            .await
-            .note_summaries::<IronwoodNote>(true);
+        let wallet = recipient.wallet().read().await;
+        if memo.is_none() {
+            // The summary omits binary memos too. Inspect the decrypted notes.
+            assert!(wallet
+                .wallet_outputs::<IronwoodNote>()
+                .iter()
+                .all(|note| matches!(note.memo(), Memo::Empty)));
+            assert!(wallet.transparent_output_summaries(true).is_empty());
+        }
+        let notes = wallet.note_summaries::<IronwoodNote>(true);
         assert_eq!(notes.len(), expected.len());
-        for (txid, height) in expected {
+        for &(txid, height, amount) in expected {
             let note = notes
                 .iter()
                 .find(|note| note.txid == txid)
@@ -996,14 +1005,152 @@ mod fixtures {
                 Some(BlockHeight::from_u32(height))
             );
             assert_eq!(note.account_id, AccountId::ZERO);
-            assert!(note.value == 5_000_000 && note.memo.as_deref() == Some("review fixture"));
+            assert!(note.value == amount && note.memo.as_deref() == memo);
         }
+        notes.len()
+    }
+
+    async fn run_recommendations(
+        client: &mut LightClient,
+        uri: &http::Uri,
+        mut tip: BlockHeight,
+        recipient_config: zingolib::config::ClientConfig,
+    ) {
+        const FEE: u64 = 2_000;
+        let chain = client.chain_type();
+        let active = chain == ChainType::Regtest(nu8());
+        let branch = u32::from(BranchId::for_height(&chain, tip));
+        let mut verified = object! { "branch" => format!("{branch:08x}") };
+        let (legacy, unified, _, _) = recipient_options(chain, HOSPITAL_MUSEUM_SEED);
+        let mut confirmed = Vec::new();
+
+        for amount in [25_000_000_u64, 5_000_000] {
+            assert!(slot().is_none());
+            let rows = |address: &str| {
+                json::array![object! {
+                    "address" => address, "amount" => amount
+                }]
+            };
+            let original = selected(client, &rows(&legacy), tip, PoolType::TRANSPARENT).await;
+            let alternative = selected(client, &rows(&unified), tip, PoolType::IRONWOOD).await;
+            let before = original.steps().first();
+            let after = alternative.steps().first();
+            assert!(before.shielded_inputs() == after.shielded_inputs());
+            assert_eq!(before.anchor_height(), after.anchor_height());
+            let public = if active {
+                report("modeled", &[("public", "public")])
+            } else {
+                object! { "status" => "unavailable", "reason" => "inactive-upgrade" }
+            };
+            let old = reviewed(client, rows(&legacy), public.clone()).await;
+            check_mined_inputs(client, tip, &[PoolType::TRANSPARENT], &confirmed).await;
+            check_slot(&old, &original);
+            let request = object! {
+                "kind" => "quantumlens-compare", "reviewId" => old["reviewId"].clone(),
+                "address" => unified.as_str()
+            };
+            let reply = native_preview(client, request.clone()).await;
+            check_slot(&old, &original);
+            assert!(!slot().as_ref().unwrap().matches(&alternative));
+
+            if !active {
+                assert!(quantumlens::review(chain, &alternative) == public);
+                assert!(reply == preview_error());
+                let cancel = object! {
+                    "kind" => "quantumlens-discard", "reviewId" => old["reviewId"].clone()
+                };
+                assert_eq!(
+                    native_preview(client, cancel).await,
+                    r#"{"discarded":true}"#
+                );
+                assert!(slot().is_none());
+                assert!(!prepare_reviewed(client, &old.dump()).await);
+                verified["decision"] = "unavailable".into();
+                verified["recommendedIndex"] = JsonValue::Null;
+                break;
+            }
+
+            let hidden = report("modeled", &[("hidden", "hidden")]);
+            assert!(quantumlens::review(chain, &alternative) == hidden);
+            assert_eq!(total_fee(&alternative).unwrap().into_u64(), FEE);
+            let comparison = json::parse(&reply).expect("live comparison");
+            assert!(
+                comparison
+                    == object! {
+                        "decision" => "recommended", "recommendedIndex" => 1,
+                        "fee" => FEE, "privacy" => hidden.clone()
+                    }
+            );
+            verified["decision"] = comparison["decision"].clone();
+            verified["recommendedIndex"] = comparison["recommendedIndex"].clone();
+
+            // Even the exact recommended edit cannot reuse the first approval.
+            let mut substitution = old.clone();
+            substitution["payments"] = rows(&unified);
+            substitution["fee"] = comparison["fee"].clone();
+            substitution["privacy"] = comparison["privacy"].clone();
+            assert!(!prepare_reviewed(client, &substitution.dump()).await);
+            assert!(slot().is_none());
+            assert!(!prepare_reviewed(client, &old.dump()).await);
+
+            // Independently review the complete UA and amount. Check the full
+            // native plan before prepare_reviewed reselects it one last time.
+            let fresh = reviewed(client, rows(&unified), hidden).await;
+            assert!(fresh["reviewId"] != old["reviewId"]);
+            assert!(fresh["payments"] == rows(&unified));
+            assert!(fresh["fee"] == comparison["fee"]);
+            assert!(fresh["privacy"] == comparison["privacy"]);
+            assert!(native_preview(client, request).await == preview_error());
+            check_mined_inputs(client, tip, &[PoolType::IRONWOOD], &confirmed).await;
+            check_slot(&fresh, &alternative);
+            let raw = fresh.dump();
+            assert!(prepare_reviewed(client, &raw).await);
+            assert!(slot().is_none());
+            let txid = sign_and_confirm(
+                client,
+                uri,
+                tip,
+                "recommended",
+                FEE,
+                Some(&fresh["privacy"]),
+            )
+            .await;
+            assert!(!prepare_reviewed(client, &raw).await);
+            assert!(!confirmed.contains(&txid));
+            confirmed.push(txid);
+            tip = tip + 1;
+        }
+        client.go_offline().await;
+        let expected = if active {
+            assert_eq!(confirmed.len(), 2);
+            vec![
+                (confirmed[0], 111, 25_000_000),
+                (confirmed[1], 112, 5_000_000),
+            ]
+        } else {
+            assert!(confirmed.is_empty());
+            Vec::new()
+        };
+        let mut recipient = LightClient::new(recipient_config, false)
+            .await
+            .expect("fresh recommendation recipient");
+        let received =
+            check_received_payments(&mut recipient, uri, tip.into(), &expected, None).await;
+        verified["received"] = received.into();
+        println!("\nRecommendation verified {}", verified.dump());
+    }
+
+    #[derive(PartialEq)]
+    enum Regtest {
+        Preview,
+        Signed,
+        Recommended,
     }
 
     // Opt-in only. Use a fresh wallet on a dedicated regtest chain
     // mining to Zingolib's REG_O_ADDR_FROM_ABANDONART test vector. This path
     // never calls SyntheticWalletBuilder or injects notes or checkpoints.
-    async fn mined_regtest(port_var: &str, network: LocalNetwork, sign: bool) {
+    async fn mined_regtest(port_var: &str, network: LocalNetwork, mode: Regtest) {
         use zingolib::{
             config::{ClientConfig, WalletConfig},
             testutils::{
@@ -1017,6 +1164,13 @@ mod fixtures {
             .expect("set the regtest indexer port")
             .parse::<std::num::NonZeroU16>()
             .expect("invalid indexer port");
+        let sign = mode != Regtest::Preview;
+        if mode == Regtest::Recommended {
+            assert!(
+                std::env::var("QUANTUMLENS_REGTEST_RECOMMEND").as_deref() == Ok("1"),
+                "requires explicit disposable regtest recommendation opt-in"
+            );
+        }
         if sign {
             assert!(
                 std::env::var("QUANTUMLENS_REGTEST_SIGN").as_deref() == Ok("1"),
@@ -1071,6 +1225,17 @@ mod fixtures {
         assert_eq!(synced.sync_end_height, tip);
         assert_eq!(synced.blocks_scanned, u32::from(tip));
         assert_eq!(synced.ironwood_outputs_scanned, synced.blocks_scanned);
+        if mode == Regtest::Recommended {
+            let fresh = tempfile::tempdir().unwrap();
+            run_recommendations(
+                &mut client,
+                &uri,
+                tip,
+                client_config(fresh.path(), HOSPITAL_MUSEUM_SEED),
+            )
+            .await;
+            return;
+        }
         let mut public = transparent();
         if sign {
             // Keep the first public output for the subsequent legacy shield.
@@ -1165,7 +1330,12 @@ mod fixtures {
             check_received_payments(
                 &mut recipient,
                 &uri,
-                [(confirmed_sends[1], 112), (confirmed_sends[2], 113)],
+                114,
+                &[
+                    (confirmed_sends[1], 112, 5_000_000),
+                    (confirmed_sends[2], 113, 5_000_000),
+                ],
+                Some("review fixture"),
             )
             .await;
         }
@@ -1174,7 +1344,11 @@ mod fixtures {
     #[test]
     #[ignore = "requires a dedicated NU8 regtest indexer with mined test funds"]
     fn loopback_regtest_nu8() {
-        scenario(mined_regtest("QUANTUMLENS_REGTEST_NU8_PORT", nu8(), false));
+        scenario(mined_regtest(
+            "QUANTUMLENS_REGTEST_NU8_PORT",
+            nu8(),
+            Regtest::Preview,
+        ));
     }
 
     #[test]
@@ -1183,14 +1357,18 @@ mod fixtures {
         scenario(mined_regtest(
             "QUANTUMLENS_REGTEST_NU63_PORT",
             ChainType::DEFAULT_REGTEST_NETWORK,
-            false,
+            Regtest::Preview,
         ));
     }
 
     #[test]
     #[ignore = "signs and submits disposable NU8 transactions to the loopback miner"]
     fn signed_regtest_nu8() {
-        scenario(mined_regtest("QUANTUMLENS_REGTEST_NU8_PORT", nu8(), true));
+        scenario(mined_regtest(
+            "QUANTUMLENS_REGTEST_NU8_PORT",
+            nu8(),
+            Regtest::Signed,
+        ));
     }
 
     #[test]
@@ -1199,7 +1377,27 @@ mod fixtures {
         scenario(mined_regtest(
             "QUANTUMLENS_REGTEST_NU63_PORT",
             ChainType::DEFAULT_REGTEST_NETWORK,
-            true,
+            Regtest::Signed,
+        ));
+    }
+
+    #[test]
+    #[ignore = "compares and cancels an unavailable recommendation on the NU6.3 loopback miner"]
+    fn recommended_regtest_nu63() {
+        scenario(mined_regtest(
+            "QUANTUMLENS_REGTEST_NU63_PORT",
+            ChainType::DEFAULT_REGTEST_NETWORK,
+            Regtest::Recommended,
+        ));
+    }
+
+    #[test]
+    #[ignore = "signs two separately reviewed recommendations on the NU8 loopback miner"]
+    fn recommended_regtest_nu8() {
+        scenario(mined_regtest(
+            "QUANTUMLENS_REGTEST_NU8_PORT",
+            nu8(),
+            Regtest::Recommended,
         ));
     }
 }

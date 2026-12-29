@@ -11,10 +11,12 @@ const fixtures = JSON.parse(readFileSync(join(import.meta.dirname, "results.json
 const comparisons = JSON.parse(readFileSync(join(import.meta.dirname, "comparisons.json"), "utf8"));
 const cases = ["transparent", "shielded", "mixed", "shield"];
 const branches = ["37a5165b", "42e13092"];
+const recommendedFilters = ["recommended_regtest_nu63", "recommended_regtest_nu8"];
 const windows = process.platform === "win32";
 const wsl = ["--distribution", "Ubuntu", "--exec"];
-const check = (condition, message) => {
-  if (!condition) throw new Error(message);
+export class RegtestError extends Error {}
+export const check = (condition, message) => {
+  if (!condition) throw new RegtestError(message);
 };
 
 function command(program, args, input) {
@@ -72,17 +74,18 @@ export function verifyComparisons(observed) {
 
 // Each submission must be followed by exactly one signed, mined and rescanned
 // receipt. Carry only allowlisted test metadata forward to the output file.
-export function receipts(branch, mine, confirmed) {
+export function receipts(branch, mine, confirmed, sequence = cases) {
   const rows = [];
   let pending;
   return {
     line(text) {
-      const event = text.match(/^(Submitted|Signed) regtest (\{.*\})$/);
+      const event = text.match(/^(Submitted|Signed) regtest\b(.*)$/);
       if (!event) return;
       const item = JSON.parse(event[2]);
       const height = 111 + rows.length;
+      const name = sequence[rows.length];
       check(
-        rows.length < 4 &&
+        rows.length < sequence.length &&
           item.branch === branch &&
           item.height === height &&
           typeof item.txid === "string" &&
@@ -91,19 +94,40 @@ export function receipts(branch, mine, confirmed) {
       );
       if (event[1] === "Submitted") {
         check(!pending, "More than one submission in flight");
-        const block = mine("include", { branch, height, txid: item.txid });
+        const request = { branch, height, txid: item.txid };
+        if (name === "recommended") {
+          check(
+            !confirmed.includes(item.txid) && isDeepStrictEqual(item, request),
+            "Unexpected recommendation submission",
+          );
+        }
+        const block = mine("include", request);
         check(block.branch === branch && block.height === height, "Unexpected block");
+        if (name === "recommended") check(block.fee === 2000, "Unexpected recommended fee");
         pending = { id: item.txid, fee: block.fee };
         return;
       }
-      const name = cases[rows.length];
       check(pending && pending.id === item.txid && item.case === name, "Confirmation out of order");
+      if (name === "recommended") {
+        check(
+          isDeepStrictEqual(Object.keys(item).sort(), [
+            "branch",
+            "case",
+            "fee",
+            "height",
+            "privacy",
+            "txid",
+          ]),
+          "Unexpected recommendation receipt fields",
+        );
+      }
       check(!confirmed.includes(item.txid), "Reused transaction identifier");
       check(
         Number.isSafeInteger(item.fee) && item.fee > 0 && item.fee === pending.fee,
         "Mined fee differs from the wallet",
       );
-      const fixture = fixtures.find((f) => f.branch === branch && f.case === name);
+      const review = name === "recommended" ? "shielded" : name;
+      const fixture = fixtures.find((f) => f.branch === branch && f.case === review);
       check(
         name === "shield"
           ? !item.privacy
@@ -121,10 +145,17 @@ export function receipts(branch, mine, confirmed) {
       pending = undefined;
     },
     finish() {
-      check(!pending && rows.length === 4, "Missing signed or mined confirmation");
+      check(!pending && rows.length === sequence.length, "Missing signed or mined confirmation");
       return rows;
     },
   };
+}
+
+export function requireRecommendationOptIns(source) {
+  check(
+    source.QUANTUMLENS_REGTEST_SIGN === "1" && source.QUANTUMLENS_REGTEST_RECOMMEND === "1",
+    "Set both the signing and recommendation opt-ins for disposable regtest.",
+  );
 }
 
 export function runnerEnvironment(filter, source) {
@@ -135,7 +166,11 @@ export function runnerEnvironment(filter, source) {
     RAYON_NUM_THREADS: "6",
     NO_PROXY: "*",
   };
-  if (filter !== "loopback_regtest_") {
+  if (recommendedFilters.includes(filter)) {
+    requireRecommendationOptIns(source);
+    env.QUANTUMLENS_REGTEST_SIGN = "1";
+    env.QUANTUMLENS_REGTEST_RECOMMEND = "1";
+  } else if (filter !== "loopback_regtest_") {
     check(
       ["signed_regtest_nu63", "signed_regtest_nu8"].includes(filter) &&
         source.QUANTUMLENS_REGTEST_SIGN === "1",
@@ -150,7 +185,10 @@ export function runnerEnvironment(filter, source) {
 }
 
 async function run(exe, filter, onLine) {
-  const child = spawn(exe, [filter, "--ignored", "--nocapture", "--test-threads=1"], {
+  const selection = recommendedFilters.includes(filter)
+    ? ["--exact", `quantumlens_pc::tests::fixtures::${filter}`]
+    : [filter];
+  const child = spawn(exe, [...selection, "--ignored", "--nocapture", "--test-threads=1"], {
     env: runnerEnvironment(filter, process.env),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -207,6 +245,7 @@ export async function checkUnsigned([binary, work, digest, ...rest]) {
   // Return only reviewed fixture fields for the report. Never forward raw wallet output.
   return {
     exe,
+    run: (filter, onLine) => run(exe, filter, onLine),
     mine,
     sha256,
     report: {

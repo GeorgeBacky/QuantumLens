@@ -128,25 +128,51 @@ def include(request):
     return {"branch": BRANCHES[port], "height": height, "fee": tx["fee"]}
 
 
-def signed_tips(expected):
+def check_recommended_block(port, height, txid):
+    """Check Zebra's decoded transaction independently of the wallet report."""
+    transactions = rpc(port, "getblock", [str(height), 2])["tx"]
+    if len(transactions) != 2:
+        raise ValueError("Unexpected recommended block contents")
+    payment = transactions[1]
+    ironwood = payment["ironwood"]
+    if (payment["txid"] != txid or payment["in_active_chain"] is not True or
+            any(payment[field] != [] for field in (
+                "vin", "vout", "vjoinsplit", "vShieldedSpend", "vShieldedOutput")) or
+            payment["orchard"]["actions"] != [] or len(ironwood["actions"]) != 2 or
+            ironwood["valueBalanceZat"] != 2000):
+        raise ValueError("Unexpected pools or fee in mined recommendation")
+
+
+def signed_tips(expected, *, recommended=False):
+    """Verify every block, with separate fixed counts for the two signing tests."""
+    counts = {"37a5165b": 0, "42e13092": 2} if recommended else dict.fromkeys(BRANCHES.values(), 4)
+    if not isinstance(expected, dict) or expected.keys() != counts.keys():
+        raise ValueError("Unexpected signing branches")
     tips = {}
     for name, port in FIXTURES.items():
         endpoints(name, port)
         branch = BRANCHES[port]
         txids = expected[branch]
-        if (len(txids) != 4 or len(set(txids)) != 4 or
-                any(not re.fullmatch(r"[a-f0-9]{64}", txid) for txid in txids)):
-            raise ValueError("Expected four different signed transactions")
-        if checked(port)["blocks"] != 114:
-            raise ValueError("Expected four confirmed transactions per chain")
-        for height in range(1, 115):
+        count = counts[branch]
+        if (not isinstance(txids, list) or len(txids) != count or
+                any(not isinstance(t, str) or not re.fullmatch(r"[a-f0-9]{64}", t) for t in txids)
+                or len(set(txids)) != count):
+            raise ValueError("Unexpected signed transaction list")
+        target = 110 + count
+        before = checked(port)
+        if before["blocks"] != target:
+            raise ValueError("Unexpected confirmation height")
+        for height in range(1, target + 1):
             mined = rpc(port, "getblock", [str(height), 1])
             if not mined["tx"] or mined["tx"][1:] != ([] if height <= 110 else [txids[height-111]]):
                 raise ValueError("Unexpected signed transaction history")
-        if checked(port)["blocks"] != 114:
+            if recommended and height > 110:
+                check_recommended_block(port, height, txids[height-111])
+        after = checked(port)
+        if after["blocks"] != target or after["bestblockhash"] != before["bestblockhash"]:
             raise ValueError("Unexpected tip change")
-        tips[branch] = {"tip": 114, "confirmed": len(txids), "peers": 0, "pending": 0}
-    print(json.dumps(tips))
+        tips[branch] = {"tip": target, "confirmed": count, "peers": 0, "pending": 0}
+    return tips
 
 
 def boot(directory, role, args):
@@ -321,7 +347,9 @@ def verify():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["start", "verify", "include", "signed-tips", "stop"])
+    parser.add_argument("command", choices=[
+        "start", "verify", "include", "signed-tips", "recommended-tips", "stop",
+    ])
     parser.add_argument("work", type=Path)
     parser.add_argument("--blocks", type=int, default=110)
     args = parser.parse_args()
@@ -342,8 +370,8 @@ def main():
     if args.command == "include":
         print(json.dumps(include(json.load(sys.stdin))))
         return
-    if args.command == "signed-tips":
-        signed_tips(json.load(sys.stdin))
+    if args.command in ("signed-tips", "recommended-tips"):
+        print(json.dumps(signed_tips(json.load(sys.stdin), recommended=args.command == "recommended-tips")))
         return
     if args.command == "start":
         for port in FIXTURES.values():
