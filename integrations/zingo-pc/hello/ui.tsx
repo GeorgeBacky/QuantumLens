@@ -39,15 +39,26 @@ const state = {
 // This trial uses one disposable sender. There are no background timers or
 // server selection to restart. Keep the actual stop, poll and reviewed RPC.
 const rpc = Object.assign(Object.create(RPC.prototype), { timers: [], configure: async () => {} });
+const denialOnly = window.regtest.denialOnly;
 const status = {
   available: "Syncing a new test wallet with 110 local blocks…",
   synced: "Comparing the public and shielded proposals…",
   recommended: "Preparing the shielded payment for a new review…",
-  reviewed: "Use Windows Hello to approve this regtest payment.",
-  prompt: "Complete the Windows Security prompt on this device.",
+  reviewed: denialOnly
+    ? "Open Windows Hello and cancel the request."
+    : "Use Windows Hello to approve this regtest payment.",
+  prompt: denialOnly
+    ? "Cancel the Windows Security prompt."
+    : "Complete the Windows Security prompt on this device.",
+  "native-negative": "Checking that both networks are unchanged…",
+  "denial-inconclusive":
+    "Windows did not return a clear result. Nothing was sent. Close this window.",
+  "approval-discarded": "Approval discarded. Signing is disabled. Close this window.",
   verified: "Windows Hello approved. Checking the reviewed payment…",
   denied: "Windows Hello did not approve the request.",
-  "no-payment": "No payment was sent. You can try Windows Hello again.",
+  "no-payment": denialOnly
+    ? "No payment was sent. Both chains are unchanged. You can close this window."
+    : "No payment was sent. You can try Windows Hello again.",
   unavailable: "Windows Hello is unavailable. No payment was sent.",
   discarded: "Review closed. The payment was not authorized.",
   signing: "Zingo is signing the reviewed shielded payment…",
@@ -65,6 +76,8 @@ function Trial() {
   React.useEffect(() => {
     window.regtest.onStage((stage) => {
       setPhase(stage);
+      if (denialOnly && ["no-payment", "approval-discarded", "denial-inconclusive"].includes(stage))
+        setOpen(false);
       if (["signing", "submitted", "mined", "confirmed", "failed", "check-history"].includes(stage))
         setOpen(false);
     });
@@ -96,7 +109,13 @@ function Trial() {
             <div className="lab-mark">{done ? "✓" : "Q"}</div>
             <small>QUANTUMLENS &nbsp; / &nbsp; WINDOWS HELLO</small>
             <h1>
-              {done ? "Payment confirmed" : busy ? "Checking the payment" : "Private payment test"}
+              {denialOnly
+                ? "Cancellation test"
+                : done
+                  ? "Payment confirmed"
+                  : busy
+                    ? "Checking the payment"
+                    : "Private payment test"}
             </h1>
             <p role="status">{status[phase]}</p>
             {form && (
@@ -146,7 +165,9 @@ function Trial() {
           {open && (
             <div className="lab-hint">
               {phase === "reviewed"
-                ? "Recommended · Recipient and amount hidden · Confirm opens Windows Hello"
+                ? denialOnly
+                  ? "Cancel in Windows Security · Signing is disabled"
+                  : "Recommended · Recipient and amount hidden · Confirm opens Windows Hello"
                 : status[phase]}
             </div>
           )}

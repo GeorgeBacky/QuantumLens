@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   isFlatpak: false,
 });
 contextBridge.exposeInMainWorld("regtest", {
+  denialOnly: process.argv.includes("--denial-only"),
   start: () => invoke("start"),
   onStage: (fn) => {
     ipcRenderer.on("ql:status", (_event, stage) => fn(stage));

@@ -7,19 +7,27 @@ import { join, resolve } from "node:path";
 // the app. A new report directory prevents accidental reuse of old results.
 const [folder, digest, work, output, mode, ...extra] = process.argv.slice(2);
 const probe = mode === "--preflight";
+const denialOnly = mode === "--denial-only";
 const source = process.env;
 if (
   process.platform !== "win32" ||
   !output ||
   !/^[0-9a-f]{64}$/i.test(digest) ||
   !/^\/[A-Za-z0-9_./-]+$/.test(work) ||
-  (!probe && (mode !== "--interactive" || source.QUANTUMLENS_REGTEST_HELLO !== "1")) ||
+  (!probe &&
+    ((!denialOnly && mode !== "--interactive") || source.QUANTUMLENS_REGTEST_HELLO !== "1")) ||
   extra.length
 )
   throw new Error(
     "Select a trusted Windows build, digest, Linux fixture path, fresh directory and explicit mode.",
   );
 const root = realpathSync(folder);
+// Older apps ignore --denial-only and would open the regular payment flow.
+for (const name of ["entry.cjs", "preload.cjs", "session.cjs", "spend.cjs"]) {
+  const built = readFileSync(join(root, "resources/app/hello", name));
+  if (!built.equals(readFileSync(join(import.meta.dirname, name))))
+    throw new Error("Rebuild the Electron trial with the current launcher.");
+}
 const addon = join(root, "resources/app/hello/native.node");
 if (createHash("sha256").update(readFileSync(addon)).digest("hex") !== digest.toLowerCase())
   throw new Error("Unexpected native add-on");
@@ -46,7 +54,7 @@ for (const key of [
 ])
   if (source[key]) env[key] = source[key];
 env.PATH = join(source.SystemRoot, "System32");
-const child = spawn(join(root, "electron.exe"), probe ? ["--preflight"] : [], {
+const child = spawn(join(root, "electron.exe"), probe || denialOnly ? [mode] : [], {
   env,
   cwd: root,
   // SW_HIDE also suppresses the first BrowserWindow.show() on Windows.
@@ -61,16 +69,26 @@ if (code !== 0)
   throw new Error("The trial did not complete. Check the stage report before continuing.");
 const data = JSON.parse(readFileSync(report, "utf8"));
 if (
-  data.mode !== (probe ? "preflight" : "interactive") ||
+  data.mode !== mode.slice(2) ||
   data.addon !== env.QL_DIGEST ||
-  data.stages.at(-1) !== (probe ? "preflight-passed" : "confirmed") ||
   (probe
-    ? data.stages.includes("prompt")
-    : !data.stages.includes("verified") || data.received !== 1)
+    ? data.stages.includes("prompt") || data.stages.at(-1) !== "preflight-passed"
+    : denialOnly
+      ? data.stages.slice(-4).join(" ") !== "prompt native-negative denied no-payment" ||
+        data.stages.some((s) =>
+          ["verified", "signing", "submitted", "mined", "confirmed"].includes(s),
+        ) ||
+        data.height !== 110 ||
+        data.pending !== 0 ||
+        data.peers !== 0
+      : data.stages.slice(-6).join(" ") !== "prompt verified signing submitted mined confirmed" ||
+        data.received !== 1)
 )
   throw new Error("No matching completion record");
 console.log(
   probe
     ? "Real review displayed without prompting or sending."
-    : "Windows Hello, signing, inclusion and receipt verified.",
+    : denialOnly
+      ? "Windows Hello did not approve. Both local chains are unchanged."
+      : "Windows Hello, signing, inclusion and receipt verified.",
 );

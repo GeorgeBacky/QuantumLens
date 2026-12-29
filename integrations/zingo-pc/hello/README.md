@@ -13,6 +13,19 @@ The [native fixture](fixture.rs) has a fixed indexer at `127.0.0.1:19167`. It ch
 
 The test selects the fixture's known recipient before opening the confirmation screen. Manual address editing is covered in the separate renderer suite. This exercise cannot establish production readiness, authentication modality, custody of real funds or approval by ZingoLabs.
 
+## Device results
+
+On 29 December 2026 the Windows x64 trial used Electron 45.6.1 and the restricted native module built from `e9144c7`. The payment ran with the `1efc5b5` app. Its first window needed to be shown manually. The follow-up launcher fixed window visibility. A separate cancellation-only build used fresh chains.
+
+| Operator action | Observed result |
+| --- | --- |
+| Approve the SDK recommendation in Windows Security | Native verification succeeded. Zingo signed and submitted one shielded payment. Zebra included it at NU8 height 111. An independent recipient scan recovered one note for 0.25 test ZEC. The sender paid 2,000 zats. |
+| Close a review inside Zingo | The app discarded the review before prompting and allowed a fresh one. |
+| Approve during a cancellation-only run | The app discarded both unexpected approvals. Both attempts failed the cancellation check and left both chains unchanged. |
+| Request cancellation in Windows Security | The verifier returned false. The app discarded the review, checked both chain snapshots and exited successfully. Both chains stayed at height 110. |
+
+Both completed scenarios ended with zero peers and zero pending transactions. NU6.3 stayed at height 110 in every run. Only the dedicated Electron trial was exercised. The final message distinguishing inconclusive verification was covered by automated tests. No user profile, wallet identifier or device credential is included in these results.
+
 ## Build
 
 Start from the [pinned desktop checkout](../README.md#reproduce-the-offline-trial) with its renderer dependencies and the placeholder swap configuration. Keep it outside the repository. Use a Windows x64 host with Windows Hello enrolled, WSL Ubuntu with loopback forwarding, Node 22.18 and the verified Electron 45.6.1 ZIP described in the [Windows build guide](../windows/README.md). Install the QuantumLens workspace dependencies for esbuild.
@@ -47,13 +60,15 @@ if ($LASTEXITCODE) { throw "App assembly failed" }
 
 ## Run
 
-Start [both local fixtures](../regtest/README.md#reproduce) on fresh chains using the default 110 blocks. Use the absolute Linux fixture directory as `$work`. Launch from PowerShell with a fresh report directory for each invocation.
+Start [both local fixtures](../regtest/README.md#reproduce) on fresh chains using the default 110 blocks. Use the absolute Linux fixture directory as `$work`. Launch from PowerShell with a fresh report directory for each invocation. Rebuild the app after changing its main process, preload or spend handlers. The launcher rejects older copies that might ignore the selected mode.
 
 ```powershell
 node "$kit/launch.mjs" "$out" "$digest" "$work" "$out-probe" --preflight
 if ($LASTEXITCODE) { throw "Stop the fixtures and inspect the preflight stages" }
 $env:QUANTUMLENS_REGTEST_HELLO = "1"
 try {
+    node "$kit/launch.mjs" "$out" "$digest" "$work" "$out-denial" --denial-only
+    if ($LASTEXITCODE) { throw "Inspect the denial report before proceeding" }
     node "$kit/launch.mjs" "$out" "$digest" "$work" "$out-live" --interactive
     if ($LASTEXITCODE) { throw "Inspect the last recorded stage before taking further action" }
 } finally {
@@ -61,10 +76,14 @@ try {
 }
 ```
 
-The hidden preflight must display a fresh review and finish without opening a device prompt. In the interactive run, check the test amount and network. Select **Confirm & send**. To test rejection, cancel in Windows Security and wait for the local `no-payment` check before starting another prompt. To proceed, complete Windows Hello locally. Never share a PIN, biometric data, seed, address, transaction ID or raw diagnostic output. A cancelled review can be reopened. A missing or uncertain submission result must never trigger an automatic retry.
+1. The hidden preflight renders a fresh review without opening a device prompt.
+2. In the **cancellation test**, look for **Signing is disabled**. Select **Confirm & send** to open Windows Security. Cancel in that system window and wait for **No payment was sent**. Close the app. Cancelling the review inside Zingo only discards the proposal. Select **Review again** to reopen it. An unexpected approval in this mode is discarded and the test fails closed.
+3. In the **payment test**, check the amount and network. Select **Confirm & send** and complete Windows Hello locally. Never share a PIN, biometric data, seed, address, transaction ID or raw diagnostic output. A missing or uncertain submission result must never trigger an automatic retry.
 
 Close the app after the recipient check. In WSL, from the regtest script directory, always run `python3 -IB regtest.py stop "$work"`, including on failure. Confirm all eight listeners are closed. Use fresh chains for another payment.
 
 ## Read the evidence
 
 The stage report is a local observation, not an attestation from Microsoft. `available` means the availability probe succeeded. `prompt` means the native verifier was invoked. Only `verified` indicates approval. A complete run also needs `signing`, `submitted`, `mined` and `confirmed`, one recovered note and a zero exit status. The preflight, simulated checks and [native-only signing tests](../regtest/SIGNING.md) cannot substitute for this evidence.
+
+The denial-only run requires `prompt`, `native-negative`, `denied` and `no-payment` in order, unchanged chain snapshots and a zero exit status. The pinned Zingo PC verifier exposes a boolean. A false result alone cannot distinguish a user cancellation from a platform failure. Record the action witnessed by the operator separately. A timeout without a native response cannot satisfy this check.

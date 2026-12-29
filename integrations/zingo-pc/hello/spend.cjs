@@ -19,7 +19,7 @@ function segments(source) {
   ].join("\n");
 }
 
-function createSpend({ source, BrowserWindow, native, onAuth }) {
+function createSpend({ source, BrowserWindow, native, onAuth, denialOnly = false }) {
   const handlers = new Map();
   let pending;
   let approved;
@@ -44,6 +44,8 @@ function createSpend({ source, BrowserWindow, native, onAuth }) {
       try {
         onAuth("prompt");
         const answer = await native.verifyWindowsUser(reason);
+        if (denialOnly && answer?.success === false && request === pending && !request.cancelled)
+          onAuth("native-negative");
         request.verified = answer?.success === true && request === pending && !request.cancelled;
         return { success: request.verified };
       } finally {
@@ -56,7 +58,7 @@ function createSpend({ source, BrowserWindow, native, onAuth }) {
     confirm(raw) {
       // The real handler checks sender, review ID, expiry and single use.
       // Independently demand successful Hello verification at the native edge.
-      if (!approved || approved.reviewId !== JSON.parse(raw).reviewId) return denied;
+      if (denialOnly || !approved || approved.reviewId !== JSON.parse(raw).reviewId) return denied;
       approved = undefined;
       return native.confirm(raw);
     },
@@ -104,14 +106,15 @@ function createSpend({ source, BrowserWindow, native, onAuth }) {
         const verified =
           grant === true && request.verified === true && !request.cancelled && !request.unavailable;
         onAuth(verified ? "verified" : request.unavailable ? "unavailable" : "denied");
-        if (verified) approved = request;
+        if (verified && !denialOnly) approved = request;
         return verified;
       } finally {
         pending = undefined;
       }
     },
     async cancel(event, reviewId) {
-      const matches = (entry) => entry?.reviewId === reviewId && entry?.senderId === event.sender.id;
+      const matches = (entry) =>
+        entry?.reviewId === reviewId && entry?.senderId === event.sender.id;
       if (matches(pending)) pending.cancelled = true;
       if (matches(approved)) approved = undefined;
       return handlers.get("spend:cancel-review")(event, reviewId);

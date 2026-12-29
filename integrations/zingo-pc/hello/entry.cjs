@@ -4,13 +4,15 @@ const { readFileSync, writeFileSync, mkdtempSync, mkdirSync } = require("node:fs
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createSpend } = require("./spend.cjs");
-const { trial } = require("./session.cjs");
+const { denialStage, trial } = require("./session.cjs");
 
 const probe = process.argv.includes("--preflight");
+const denialOnly = process.argv.includes("--denial-only");
 const output = process.env.QL_REPORT;
 const work = process.env.QL_FIXTURE;
 if (
   process.platform !== "win32" ||
+  (denialOnly && probe) ||
   process.env.QUANTUMLENS_REGTEST_HELLO !== "1" ||
   !output ||
   !path.isAbsolute(output) ||
@@ -31,8 +33,13 @@ const history = [];
 let win;
 let consumed = false;
 let completed = false;
+let denied = false;
 let last;
 function report(stage) {
+  if (denialOnly && stage === "no-payment") {
+    stage = denialStage(history);
+    denied = stage === "no-payment";
+  }
   last = stage;
   history.push(stage);
   if (stage === "signing") consumed = true;
@@ -42,11 +49,12 @@ function report(stage) {
     output,
     JSON.stringify(
       {
-        mode: probe ? "preflight" : "interactive",
+        mode: probe ? "preflight" : denialOnly ? "denial-only" : "interactive",
         branch: "42e13092",
         addon: process.env.QL_DIGEST,
         stages: history,
         ...(completed ? { height: 111, fee: 2000, received: 1, peers: 0, pending: 0 } : {}),
+        ...(denied ? { height: 110, peers: 0, pending: 0 } : {}),
       },
       null,
       2,
@@ -95,6 +103,7 @@ async function open() {
       nodeIntegration: false,
       devTools: false,
       spellcheck: false,
+      additionalArguments: denialOnly ? ["--denial-only"] : [],
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
@@ -107,8 +116,9 @@ async function open() {
     BrowserWindow,
     native,
     onAuth: report,
+    denialOnly,
   });
-  const run = trial({ native, mine, spend, report, probe });
+  const run = trial({ native, mine, spend, report, probe, denialOnly });
   let destination;
   let authorized = false;
   ipcMain.handle("ql:regtest", async (event, method, value) => {
@@ -117,6 +127,7 @@ async function open() {
       event.senderFrame !== win.webContents.mainFrame ||
       event.senderFrame?.url !== page ||
       consumed ||
+      denied ||
       (value !== undefined && (typeof value !== "string" || value.length > 4096))
     )
       throw new Error("Not permitted");
@@ -144,7 +155,7 @@ async function open() {
           if (authorized) return await native.poll_sync();
           break;
         case "confirm":
-          if (authorized) {
+          if (!denialOnly && authorized) {
             authorized = false;
             return await run.confirm(event, value);
           }
@@ -159,8 +170,8 @@ async function open() {
   });
   win.on("closed", () => {
     if (probe) return;
-    if (!completed && !consumed) report("closed");
-    app.exit(completed ? 0 : 4);
+    if (!completed && !consumed && !denied) report("closed");
+    app.exit((denialOnly ? denied : completed) ? 0 : 4);
   });
   report("available");
   await win.loadURL(page);

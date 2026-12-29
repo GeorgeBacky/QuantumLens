@@ -15,7 +15,7 @@ const review = { reviewId: "review-a", fee: 2000, privacy: { status: "modeled" }
 const payload = JSON.stringify({ kind: "quantumlens-reviewed", payments, ...review });
 const tx = '{"txids":["fixture"]}';
 
-function fixture(overrides = {}) {
+function fixture(overrides = {}, denialOnly = false) {
   const states = [];
   const calls = [];
   const win = { blur: () => calls.push("blur"), focus: () => calls.push("focus") };
@@ -39,6 +39,7 @@ function fixture(overrides = {}) {
     source,
     BrowserWindow: { getAllWindows: () => [win] },
     native,
+    denialOnly,
     onAuth: (state) => states.push(state),
   });
   return { ...spend, calls, states };
@@ -51,7 +52,9 @@ describe(
   },
   () => {
     test("requires the pinned handler source before evaluating any code", () => {
-      assert.throws(() => createSpend({ source: source.replace("verifyDeviceUser", "unexpected") }));
+      assert.throws(() =>
+        createSpend({ source: source.replace("verifyDeviceUser", "unexpected") }),
+      );
     });
 
     test("preview and comparison reach send, but legacy proposals and bare grants cannot", async () => {
@@ -79,13 +82,26 @@ describe(
       assert.ok(JSON.parse(await app.confirm(first, payload)).error);
       assert.equal(await app.authorize(first, review.reviewId), true);
       assert.ok(JSON.parse(await app.confirm(other, payload)).error);
-      assert.ok(JSON.parse(await app.confirm(first, payload.replace("review-a", "review-b"))).error);
+      assert.ok(
+        JSON.parse(await app.confirm(first, payload.replace("review-a", "review-b"))).error,
+      );
       assert.ok(JSON.parse(await app.confirm(first)).error);
       assert.ok(JSON.parse(await app.confirm(first, payload, "extra")).error);
       assert.equal(await app.confirm(first, payload), tx);
       assert.ok(JSON.parse(await app.confirm(first, payload)).error);
       assert.deepEqual(app.states, ["prompt", "verified"]);
       assert.deepEqual(app.calls, ["blur", "Authorize transaction", "focus", ["confirm", payload]]);
+    });
+
+    test("denial-only never forwards an approved spend or counts an invalid reply as a native denial", async () => {
+      const app = fixture({}, true);
+      assert.equal(await app.authorize(first, review.reviewId), true);
+      assert.ok(JSON.parse(await app.confirm(first, payload)).error);
+      assert.deepEqual(app.calls, ["blur", "Authorize transaction", "focus"]);
+      assert.deepEqual(app.states, ["prompt", "verified"]);
+      const invalid = fixture({ verifyWindowsUser: async () => ({}) }, true);
+      assert.equal(await invalid.authorize(first, review.reviewId), false);
+      assert.deepEqual(invalid.states, ["prompt", "denied"]);
     });
 
     test("an unavailable, missing, or failing probe cannot fall back to a dialog", async () => {
@@ -139,7 +155,14 @@ describe(
       assert.equal(submissions, 1);
       assert.equal(await app.authorize(first, "review-b"), true);
       assert.equal(await app.confirm(first, payload.replace("review-a", "review-b")), tx);
-      assert.deepEqual(app.states, ["prompt", "denied", "prompt", "verified", "prompt", "verified"]);
+      assert.deepEqual(app.states, [
+        "prompt",
+        "denied",
+        "prompt",
+        "verified",
+        "prompt",
+        "verified",
+      ]);
       assert.equal(submissions, 2);
     });
 

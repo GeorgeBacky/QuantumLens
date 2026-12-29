@@ -11,7 +11,14 @@ const requireMatch = (ok) => {
 const request = (address) => ({ kind: "quantumlens-preview", payments: [{ address, amount }] });
 const validId = (id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
 
-function trial({ native, mine, spend, report, probe = false }) {
+// A failed grant can also mean the verifier timed out or was unavailable.
+function denialStage(history) {
+  return history.slice(-3).join(" ") === "prompt native-negative denied"
+    ? "no-payment"
+    : "denial-inconclusive";
+}
+
+function trial({ native, mine, spend, report, probe = false, denialOnly = false }) {
   let state = "new";
   let address, original, approved, current, initial;
   const ready = () => {
@@ -40,7 +47,9 @@ function trial({ native, mine, spend, report, probe = false }) {
       requireMatch(typeof unified === "string" && unified.length > 0 && transparent !== unified);
       report("synced");
       const before = JSON.parse(await spend.send(event, JSON.stringify(request(transparent))));
-      requireMatch(validId(before.reviewId) && before.fee === 3000 && same(before.privacy, visible));
+      requireMatch(
+        validId(before.reviewId) && before.fee === 3000 && same(before.privacy, visible),
+      );
       original = before.reviewId;
       const change = JSON.parse(
         await spend.send(
@@ -67,7 +76,9 @@ function trial({ native, mine, spend, report, probe = false }) {
       const review = JSON.parse(await spend.send(event, JSON.stringify(request(address))));
       const { reviewId } = review;
       requireMatch(
-        validId(reviewId) && reviewId !== original && same(review, { reviewId, fee, privacy: hidden }),
+        validId(reviewId) &&
+          reviewId !== original &&
+          same(review, { reviewId, fee, privacy: hidden }),
       );
       current = review;
       state = "reviewed";
@@ -89,6 +100,14 @@ function trial({ native, mine, spend, report, probe = false }) {
       ready();
       const ok = await spend.authorize(event, id);
       if (state !== "waiting" || id !== current?.reviewId) return false;
+      if (denialOnly) {
+        state = "consumed";
+        const discarded = JSON.parse(await spend.cancel(event, id));
+        requireMatch(discarded.discarded === true);
+        ready();
+        report(ok ? "approval-discarded" : "no-payment");
+        return false;
+      }
       if (!ok) {
         ready();
         report("no-payment");
@@ -100,12 +119,16 @@ function trial({ native, mine, spend, report, probe = false }) {
       return true;
     },
     async confirm(event, raw) {
-      requireMatch(!probe && state === "approved" && approved === current?.reviewId);
+      requireMatch(!probe && !denialOnly && state === "approved" && approved === current?.reviewId);
       // Consume before any await. The renderer cannot change the approved request
       // or retry a spend with an uncertain result.
       state = "consumed";
       approved = undefined;
-      const expected = { kind: "quantumlens-reviewed", payments: [{ address, amount }], ...current };
+      const expected = {
+        kind: "quantumlens-reviewed",
+        payments: [{ address, amount }],
+        ...current,
+      };
       requireMatch(same(JSON.parse(raw), expected));
       ready();
       report("signing");
@@ -114,7 +137,9 @@ function trial({ native, mine, spend, report, probe = false }) {
       const [txid] = result.txids;
       requireMatch(typeof txid === "string" && /^[a-f0-9]{64}$/.test(txid));
       report("submitted");
-      requireMatch(same(mine("include", { branch, height: 111, txid }), { branch, height: 111, fee }));
+      requireMatch(
+        same(mine("include", { branch, height: 111, txid }), { branch, height: 111, fee }),
+      );
       report("mined");
       requireMatch(
         same(JSON.parse(await native.helloReceived(txid)), { height: 111, fee, received: 1 }),
@@ -130,4 +155,4 @@ function trial({ native, mine, spend, report, probe = false }) {
     },
   };
 }
-module.exports = { trial };
+module.exports = { denialStage, trial };

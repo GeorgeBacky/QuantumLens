@@ -3,7 +3,7 @@ const test = require("node:test");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createSpend } = require("./spend.cjs");
-const { trial } = require("./session.cjs");
+const { denialStage, trial } = require("./session.cjs");
 const samples = require("../regtest/results.json").filter((r) => r.branch === "42e13092");
 const source = readFileSync(join(process.env.QL_DESKTOP, "public/electron.js"), "utf8");
 const event = { sender: { id: 1 } };
@@ -11,7 +11,13 @@ const fixed = { address: "fixture-ua", amount: 25_000_000 };
 const preview = JSON.stringify({ kind: "quantumlens-preview", payments: [fixed] });
 const id = "7".repeat(64);
 
-function setup({ verified = true, wrongFee = false, badReceipt = false, probe = false } = {}) {
+function setup({
+  verified = true,
+  wrongFee = false,
+  badReceipt = false,
+  probe = false,
+  denialOnly = false,
+} = {}) {
   const log = [];
   let submissions = 0;
   const native = {
@@ -40,7 +46,8 @@ function setup({ verified = true, wrongFee = false, badReceipt = false, probe = 
       submissions++;
       return JSON.stringify({ txids: [id] });
     },
-    helloReceived: async () => JSON.stringify({ height: 111, fee: 2000, received: badReceipt ? 0 : 1 }),
+    helloReceived: async () =>
+      JSON.stringify({ height: 111, fee: 2000, received: badReceipt ? 0 : 1 }),
   };
   const mine = (op, request) => {
     if (op === "verify")
@@ -69,8 +76,9 @@ function setup({ verified = true, wrongFee = false, badReceipt = false, probe = 
     BrowserWindow: { getAllWindows: () => [] },
     native,
     onAuth: report,
+    denialOnly,
   });
-  const app = trial({ native, mine, spend, report, probe });
+  const app = trial({ native, mine, spend, report, probe, denialOnly });
   return { app, log, submissions: () => submissions };
 }
 
@@ -105,6 +113,33 @@ test("probe, denial and edited payment never submit", async () => {
     if (allowed) fresh.payments = [{ ...fixed, amount: 1 }];
     await assert.rejects(app.confirm(event, JSON.stringify(fresh)));
     if (opts.probe) assert.ok(!log.includes("prompt"));
+    assert.equal(submissions(), 0);
+  }
+});
+
+test("the cancellation screen needs an explicit native negative for this prompt", () => {
+  for (const stages of [
+    ["unavailable"],
+    ["prompt", "denied"],
+    ["prompt", "native-negative", "denied", "prompt", "denied"],
+    ["prompt", "verified"],
+  ]) {
+    assert.equal(denialStage(stages), "denial-inconclusive");
+  }
+  assert.equal(denialStage(["reviewed", "prompt", "native-negative", "denied"]), "no-payment");
+});
+
+test("the denial-only run consumes the review and never signs, even after an approval", async () => {
+  for (const verified of [false, true]) {
+    const { app, log, submissions } = setup({ denialOnly: true, verified });
+    const fresh = await review(app);
+    assert.equal(await app.authorize(event, fresh.reviewId), false);
+    assert.equal(await app.authorize(event, fresh.reviewId), false);
+    await assert.rejects(app.confirm(event, JSON.stringify(fresh)));
+    assert.deepEqual(
+      log.slice(4),
+      verified ? ["verified", "approval-discarded"] : ["native-negative", "denied", "no-payment"],
+    );
     assert.equal(submissions(), 0);
   }
 });
