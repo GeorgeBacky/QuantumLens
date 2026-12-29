@@ -57,6 +57,23 @@ test("the inferable example opens a matching transparent-to-shielded report", as
   await expect(page.getByText("Inferable", { exact: true })).toBeVisible();
 });
 
+test("the local simulator button waits for its navigation handler", async ({ page }) => {
+  const scripts = Promise.withResolvers<void>();
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const launch = page.getByRole("button", { name: "Open simulator" });
+  try {
+    await page.goto("/inspector/", { waitUntil: "commit" });
+    await expect(launch).toBeDisabled();
+  } finally {
+    scripts.resolve();
+  }
+  await launch.click();
+  await expect(page).toHaveURL(/\/simulator\/$/);
+});
+
 test("inspector opens as a page from home and links to a usable simulator", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Open address inspector" }).click();

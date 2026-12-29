@@ -1,5 +1,7 @@
+"use client";
+
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Brand } from "./brand";
 import { Menu } from "./menu";
 
@@ -14,6 +16,9 @@ export function ToolHeader({
   back?: () => void;
   returning?: boolean;
 }) {
+  // Local navigation needs the in-memory draft and history handlers.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const label = returning ? "Back to simulator" : "Open simulator";
   const action = (
     <>
@@ -35,7 +40,13 @@ export function ToolHeader({
       )}
       <Menu>{children}</Menu>
       {back ? (
-        <button type="button" className="nav-launch" onClick={back} aria-label={label}>
+        <button
+          type="button"
+          className="nav-launch"
+          onClick={back}
+          aria-label={label}
+          disabled={!ready}
+        >
           {action}
         </button>
       ) : (
