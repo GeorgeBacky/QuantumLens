@@ -10,9 +10,9 @@
 
 QuantumLens helps Zcash wallets explain **what a payment could reveal on the public blockchain** before the user signs. The SDK assesses the sender address, each recipient’s address and amount, change addresses and the fee. This review runs locally using only the pool categories selected by the wallet.
 
-A wallet can run the [Rust engine](crates/quantum-core/src/proposal.rs) directly or use the [TypeScript SDK](packages/core/README.md), which bundles the same engine as WebAssembly. The [web app](#run-the-web-app) lets you explore the model with examples.
+A wallet can run the [Rust SDK](crates/quantum-core/README.md) directly or use the [TypeScript SDK](packages/core/README.md), which bundles the same engine as WebAssembly. Both return English messages and codes a wallet can translate. The [web app](#run-the-web-app) lets you explore the model with examples.
 
-**Local alpha** · [`@quantumlens/core 0.2.0-alpha.6`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.1`](crates/quantum-core/Cargo.toml)
+**Local alpha** · [`@quantumlens/core 0.2.0-alpha.7`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.2`](crates/quantum-core/Cargo.toml)
 
 Use this checkout or a trusted local package archive. The package is unpublished on npm. No independent security audit has been completed.
 
@@ -20,19 +20,26 @@ Use this checkout or a trusted local package archive. The package is unpublished
 
 A payment can hide both addresses and still reveal the amount. In this example, a single payment moves from Sapling to Ironwood with no change. The public increase in Ironwood’s pool value lets an observer infer the amount.
 
-After [building the SDK](#build-and-run-the-examples), save this as `packages/core/review.mjs` and run `node packages/core/review.mjs` from the repository root. The same example works in an ESM project with the [local package installed](packages/core/README.md#try-the-alpha).
+> **Recipient 1** · The recipient’s address is hidden, but the change in pool balances can reveal the amount.
+>
+> **Payment** · The transaction fee is public.
+
+After [building the SDK](#build-and-run-the-examples), run `pnpm demo:review` to see five [synthetic plans](packages/core/examples/review.mjs). A wallet can get the same messages with one call.
 
 ```js
-import { assessProposal } from "@quantumlens/core";
+import { reviewPayment } from "@quantumlens/core";
 
-const review = assessProposal({
+const { assessment, notices } = reviewPayment({
   inputs: ["sapling"],
   recipients: ["ironwood"],
   change: [],
 });
 
-console.log(JSON.stringify(review, null, 2));
+// notices[0].code is "poolTransfer" for recipient row 0.
+// notices[1].code is "publicFee" for the transaction.
 ```
+
+The wallet can render `notices` and use the exact fields in `assessment` for its own UI.
 
 ```json
 {
@@ -100,6 +107,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 
 | Command | What it exercises |
 | --- | --- |
+| `pnpm demo:review` | Five payment plans and the messages a user would see |
 | `pnpm demo:wallet-preview` | Indexed payment order, cancellation and unsupported plans |
 | `pnpm demo:preview` | Draft edits and late responses |
 | `pnpm demo:pools` | [Wallet pool flags](packages/core/README.md#wallet-pool-review) and the [synthetic summary file](packages/core/examples/example.qlens.json) |

@@ -38,6 +38,9 @@ jobs:
         run: |
           node --test integrations/zingo-pc/prepare.test.mjs integrations/zingo-pc/regtest/sign.test.mjs
           node integrations/zingo-pc/prepare.mjs "$RUNNER_TEMP/desktop"
+          for file in lib.rs address.rs proposal.rs review.rs wallet.rs; do
+            cmp "crates/quantum-core/src/$file" "$RUNNER_TEMP/desktop/native/quantum-core/src/$file"
+          done
           cd "$RUNNER_TEMP/desktop"
           node --test scripts/quantumlens-ipc.test.js
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit yarn@1.22.22

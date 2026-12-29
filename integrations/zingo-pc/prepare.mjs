@@ -66,7 +66,7 @@ export function prepare(destination, localSource) {
   mkdirSync(join(native, "src"), { recursive: true });
   copyFileSync(join(core, "LICENSE"), join(native, "LICENSE"));
   writeFileSync(join(native, "Cargo.toml"), `${manifest.slice(0, wasm).trimEnd()}\n`);
-  for (const file of ["lib.rs", "proposal.rs", "address.rs"])
+  for (const file of ["lib.rs", "proposal.rs", "address.rs", "review.rs", "wallet.rs"])
     copyFileSync(join(core, "src", file), join(native, "src", file));
 
   const sourceDir = join(wallet, "src");

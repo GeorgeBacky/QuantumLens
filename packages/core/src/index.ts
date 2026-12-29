@@ -1,5 +1,11 @@
 import * as z from "zod/mini";
-import { assess_json, initSync, inspect_json, simulate_json } from "../generated/quantum_core.js";
+import {
+  assess_json,
+  explain_json,
+  initSync,
+  inspect_json,
+  simulate_json,
+} from "../generated/quantum_core.js";
 import binary from "../generated/quantum_core_bg.wasm";
 
 const endpoint = z.enum(["shielded", "transparent", "pqTransparent"]);
@@ -155,10 +161,10 @@ const proposal = z.strictObject({
   recipients: list,
   change: z.array(pool).check(z.maxLength(maxClasses)),
 });
-const exposure = z.enum(["public", "hidden", "inferable", "unknown"]);
+const addressExposure = z.enum(["public", "hidden", "unknown"]);
 const recipientExposure = z.strictObject({
-  address: exposure,
-  amount: exposure,
+  address: addressExposure,
+  amount: z.enum(["public", "hidden", "inferable", "unknown"]),
   reason: z.enum([
     "transparentOutput",
     "poolTransfer",
@@ -171,23 +177,89 @@ const recipientExposure = z.strictObject({
 });
 const assessment = z.strictObject({
   status: z.enum(["modeled", "partial", "restricted"]),
-  sender: exposure,
+  sender: addressExposure,
   recipients: z.array(recipientExposure),
-  change: z.array(exposure),
+  change: z.array(addressExposure),
   fee: z.literal("public"),
 });
 export type Pool = z.infer<typeof pool>;
 export type Proposal = z.infer<typeof proposal>;
 export type Assessment = z.infer<typeof assessment>;
 
+const rowIndex = z.int().check(z.gte(0), z.lt(maxClasses));
+const notices = z.array(
+  z.discriminatedUnion("scope", [
+    z.strictObject({
+      scope: z.literal("transaction"),
+      code: z.enum([
+        "restrictedPlan",
+        "partialReview",
+        "publicSender",
+        "unknownSender",
+        "publicFee",
+      ]),
+      message: z.string(),
+    }),
+    z.strictObject({
+      scope: z.literal("recipient"),
+      index: rowIndex,
+      code: z.enum([
+        "publicRecipient",
+        "unknownRecipient",
+        "poolTransfer",
+        "shielding",
+        "samePool",
+        "unknownAmount",
+      ]),
+      message: z.string(),
+    }),
+    z.strictObject({
+      scope: z.literal("change"),
+      index: rowIndex,
+      code: z.enum(["publicChange", "unknownChange"]),
+      message: z.string(),
+    }),
+  ]),
+);
+
+/** Match by code for localization. Row indices are zero-based and local to each list. */
+export type PrivacyNotice = z.infer<typeof notices>[number];
+export type PaymentReview = { assessment: Assessment; notices: PrivacyNotice[] };
+
 /** One mainnet transaction. Classes only. No raw wallet data or amounts. */
 export function assessProposal(input: Proposal): Assessment {
-  const parsed = proposal.safeParse(input);
-  if (!parsed.success) throw new TypeError("Invalid proposal summary");
+  let summary: Proposal | null;
+  try {
+    summary = previewInput(input);
+  } catch {
+    summary = null;
+  }
+  if (!summary) throw new TypeError("Invalid proposal summary");
   initialize();
-  const raw = assess_json(JSON.stringify(parsed.data));
+  const raw = assess_json(JSON.stringify(summary));
   if (!raw) throw new Error("Assessment failed");
   return assessment.parse(JSON.parse(raw));
+}
+
+/** Explain the current result from a trusted SDK engine. Never reuse a previous draft. */
+export function explainAssessment(input: Assessment): PrivacyNotice[] {
+  let report: Assessment | null;
+  try {
+    report = checkedAssessment(input);
+  } catch {
+    report = null;
+  }
+  if (!report) throw new TypeError("Invalid assessment");
+  initialize();
+  const raw = explain_json(JSON.stringify(report));
+  if (!raw) throw new TypeError("Invalid assessment");
+  return notices.parse(JSON.parse(raw));
+}
+
+/** Assess one proposal and include English notices for the wallet confirmation screen. */
+export function reviewPayment(input: Proposal): PaymentReview {
+  const assessment = assessProposal(input);
+  return { assessment, notices: explainAssessment(assessment) };
 }
 
 export type ProposalPreviewState =
@@ -254,6 +326,19 @@ function previewInput(input: Proposal): Proposal | null {
   )
     return null;
   const parsed = proposal.safeParse(input);
+  return parsed.success ? parsed.data : null;
+}
+
+function checkedAssessment(reply: Assessment): Assessment | null {
+  if (
+    !exactFields(reply, assessment.shape) ||
+    !denseList(reply.recipients) ||
+    !reply.recipients.length ||
+    !denseList(reply.change) ||
+    !reply.recipients.every((item) => exactFields(item, recipientExposure.shape))
+  )
+    return null;
+  const parsed = assessment.safeParse(reply);
   return parsed.success ? parsed.data : null;
 }
 
@@ -392,16 +477,12 @@ function createDraft<Input, Skip extends Unsupported>(
           });
           if (state !== pending) return;
           cancel = undefined;
+          const report = reply && checkedAssessment(reply);
           if (
-            reply &&
-            exactFields(reply, assessment.shape) &&
-            denseList(reply.recipients) &&
-            reply.recipients.length === recipients &&
-            denseList(reply.change) &&
-            reply.change.length === change &&
-            reply.recipients.every((item) => exactFields(item, recipientExposure.shape))
+            report &&
+            report.recipients.length === recipients &&
+            report.change.length === change
           ) {
-            const report = assessment.parse(reply);
             if (state === pending) state = { kind: "ready", assessment: report };
             return;
           }

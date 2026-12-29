@@ -6,17 +6,19 @@ Local Zcash visibility checks for mainnet. The TypeScript package bundles a sync
 
 ## Try the alpha
 
-Use Node.js 22 or later in an ESM project. Install the trusted local archive and run the synthetic wallet preview. The example exits silently on success. The npm registry release is pending.
+Use Node.js 22.18 or later in an ESM project. Install the trusted local archive and try five fictional payments. The npm registry release is pending.
 
 ```sh
-npm install ./quantumlens-core-0.2.0-alpha.6.tgz
-node node_modules/@quantumlens/core/examples/wallet-preview.mjs
+npm install ./quantumlens-core-0.2.0-alpha.7.tgz
+node node_modules/@quantumlens/core/examples/review.mjs
 ```
 
-For a single pool summary, call `assessProposal` directly.
+## Show a review before signing
+
+The wallet chooses the inputs, recipients and change. Call `reviewPayment` with just their pool categories. One call gives you the structured assessment and messages for the confirmation screen.
 
 ```ts
-import { assessProposal, type Proposal } from "@quantumlens/core";
+import { reviewPayment, type Proposal } from "@quantumlens/core";
 
 const summary: Proposal = {
   inputs: ["sapling"],
@@ -24,9 +26,24 @@ const summary: Proposal = {
   change: [],
 };
 
-const review = assessProposal(summary);
-console.log(review.recipients[0]?.amount); // "inferable" for this fixed example
+const { assessment, notices } = reviewPayment(summary);
+// assessment.recipients[0]?.amount === "inferable"
+// notices[0] points to recipient 0 with code "poolTransfer".
 ```
+
+> The recipient’s address is hidden, but the change in pool balances can reveal the amount.
+
+Use each `PrivacyNotice.message` as plain text or translate its `code`. Do not parse the English text. Keep transaction notices visible alongside row messages. A payment with hidden addresses can still expose its amount.
+
+| Scope | Where to show it | Codes |
+| --- | --- | --- |
+| `transaction` | Entire draft, no index | `restrictedPlan`, `partialReview`, `publicSender`, `unknownSender`, `publicFee` |
+| `recipient` | Zero-based row in recipient display order | `publicRecipient`, `unknownRecipient`, `poolTransfer`, `shielding`, `samePool`, `unknownAmount` |
+| `change` | Zero-based row in the separate change list | `publicChange`, `unknownChange` |
+
+A restricted plan returns only `restrictedPlan`. A partial review starts with `partialReview` and retains known disclosures. Both modeled and partial reviews end with the public fee reminder. Use `assessProposal` alone if your wallet already supplies its own copy.
+
+Already using a preview? Call `explainAssessment(current.assessment)` only when the latest state is `ready`. This uses the same Rust messages without rebuilding the proposal. Pass only a fresh result from your trusted SDK. Some contradictory fields can be detected, but a well-formed assessment cannot prove which draft produced it. Invalid summaries and malformed assessments throw `TypeError`. Clear all messages on failure or on any edit. Keep reports, errors and notices out of logs.
 
 ## Wallet integration
 

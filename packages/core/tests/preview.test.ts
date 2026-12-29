@@ -133,6 +133,20 @@ it("rejects malformed or augmented descriptors before handing them to the adapte
   expect(getter).not.toHaveBeenCalled();
 });
 
+it("never displays an inferable address from an adapter", async () => {
+  const plan: Proposal = { ...same, change: ["ironwood"] };
+  const report = assessProposal(plan);
+  for (const bad of [
+    { ...report, sender: "inferable" },
+    { ...report, recipients: [{ ...report.recipients[0], address: "inferable" }] },
+    { ...report, change: ["inferable"] },
+  ]) {
+    const preview = createProposalPreview(() => bad as Assessment);
+    await preview.edit()(plan);
+    expect(preview.state).toStrictEqual({ kind: "error", reason: "engine" });
+  }
+});
+
 it("turns thrown errors and malformed adapter replies into the same empty failure", async () => {
   const report = assessProposal(same);
   for (const bad of [

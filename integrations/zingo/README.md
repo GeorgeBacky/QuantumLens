@@ -29,7 +29,7 @@ cargo build --frozen -p zingolib-cli --features quantumlens,zingolib/runtime-sap
 
 Expect one upstream test with the feature off. With it on, expect that same test and nine additional tests. Six of those drive the upstream command parser, dispatcher and in-memory light wallet using Zingo's public fixture and fabricated funds. Zingo derives its own temporary test keys. Three tests construct native proposals directly without keys. No test above signs or broadcasts a transaction.
 
-The preparation script copies three Rust source files unchanged. It omits the final wasm32 dependency table from the native manifest to keep Zingo's browser dependency versions pinned. The [patch](cli.patch) adds the local dependency, test dependencies already present in the lockfile, the hook and tests. The feature is off by default. To return to the original behavior, omit `quantumlens` from the build. The original checkout stays untouched.
+The preparation script copies the Rust SDK sources unchanged. It omits the final wasm32 dependency table from the native manifest to keep Zingo's browser dependency versions pinned. The [patch](cli.patch) adds the local dependency, test dependencies already present in the lockfile, the hook and tests. The feature is off by default. To return to the original behavior, omit `quantumlens` from the build. The original checkout stays untouched.
 
 ## Read a report
 

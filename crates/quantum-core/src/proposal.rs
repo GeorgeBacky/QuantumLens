@@ -23,7 +23,7 @@ pub struct Proposal {
     pub change: Vec<Pool>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Exposure {
     Hidden,
@@ -32,7 +32,7 @@ pub enum Exposure {
     Unknown,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Reason {
     TransparentOutput,
@@ -44,14 +44,15 @@ pub enum Reason {
     Restricted,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Payment {
     pub address: Exposure,
     pub amount: Exposure,
     pub reason: Reason,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     Modeled,
@@ -59,7 +60,8 @@ pub enum Status {
     Restricted,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Assessment {
     pub status: Status,
     pub sender: Exposure,

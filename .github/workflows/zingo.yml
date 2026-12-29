@@ -35,7 +35,7 @@ jobs:
         run: |
           node --test integrations/zingo/prepare.test.mjs
           node integrations/zingo/prepare.mjs "$RUNNER_TEMP/zingo"
-          for file in lib.rs address.rs proposal.rs; do
+          for file in lib.rs address.rs proposal.rs review.rs wallet.rs; do
             cmp "crates/quantum-core/src/$file" "$RUNNER_TEMP/zingo/bin/cli/quantum-core/src/$file"
           done
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt

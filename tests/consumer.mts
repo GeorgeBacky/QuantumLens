@@ -4,9 +4,13 @@ import {
   assessProposal,
   createProposalPreview,
   createWalletPreview,
+  explainAssessment,
+  type PaymentReview,
+  type PrivacyNotice,
   type Proposal,
   type ProposalPreview,
   type ProposalPreviewState,
+  reviewPayment,
   type WalletPlan,
   type WalletPreview,
   type WalletPreviewState,
@@ -54,6 +58,16 @@ function review(state: WalletPreviewState) {
   const current: ProposalPreviewState = state;
   if (current.kind === "ready") {
     const result: Assessment = current.assessment;
+    const notices: PrivacyNotice[] = explainAssessment(result);
+    for (const notice of notices) {
+      if (notice.scope === "transaction") {
+        // @ts-expect-error Transaction messages cannot be attached to a payment row.
+        void notice.index;
+      } else {
+        void (notice.index satisfies number);
+        void (notice.message satisfies string);
+      }
+    }
     return result.status;
   }
   return current.kind;
@@ -77,6 +91,13 @@ defaults.clear();
 const original: ProposalPreview = createProposalPreview();
 await original.edit()({ inputs: ["sapling"], recipients: ["ironwood"], change: [] });
 original.clear();
+
+const paymentReview: PaymentReview = reviewPayment({
+  inputs: ["sapling"],
+  recipients: ["ironwood"],
+  change: [],
+});
+export const firstCode: PrivacyNotice["code"] | undefined = paymentReview.notices[0]?.code;
 
 const upgrade: MainnetUpgrade = mainnetUpgrades[0];
 export const comparison: MainnetComparison = assessMainnet(upgrade.height, upgrade.branch);

@@ -1,5 +1,12 @@
 # SDK changelog
 
+## 0.2.0-alpha.7
+
+- Adds `reviewPayment` for confirmation screens and `explainAssessment` for current preview results. `PaymentReview` and `PrivacyNotice` expose English text, translation codes and row positions. Run the [five-payment example](examples/review.mjs).
+- Bundles `quantum-core 0.2.0-alpha.2`. Native Rust wallets can use `review_payment`, `explain_assessment` and `assess_wallet_plan`. The latter matches payment indices to display rows and reports unsupported steps explicitly.
+- Tightens direct proposal checks to reject accessors, sparse arrays and extra fields. Only amounts can use `inferable` in an assessment. Preview adapters returning that label for an address now produce an engine error.
+- Limits package contents to named build files, examples and documentation.
+
 ## 0.2.0-alpha.6
 
 - Adds `createWalletPreview`, `WalletPreview`, `WalletPlan` and `WalletPreviewState`. The preview checks payment indices and returns recipient results in the wallet’s display order. Multi-step plans, linked or internal steps and ephemeral change produce explicit unsupported outcomes.

@@ -2,6 +2,8 @@
 //! No wallet state, keys, transaction construction or network access.
 mod address;
 pub mod proposal;
+pub mod review;
+pub mod wallet;
 pub use address::{AddressInfo, inspect_address};
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +74,12 @@ mod bindings {
     pub fn assess_json(input: &str) -> Option<String> {
         let summary = serde_json::from_str(input).ok()?;
         serde_json::to_string(&proposal::assess_proposal(&summary)?).ok()
+    }
+
+    #[wasm_bindgen]
+    pub fn explain_json(input: &str) -> Option<String> {
+        let report = serde_json::from_str(input).ok()?;
+        serde_json::to_string(&review::explain_assessment(&report)?).ok()
     }
 
     #[wasm_bindgen]

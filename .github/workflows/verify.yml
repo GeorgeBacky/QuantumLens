@@ -75,6 +75,7 @@ jobs:
           cd "$consumer"
           npm init -y
           npm install --ignore-scripts --no-audit "$GITHUB_WORKSPACE"/dist/release/quantumlens-core-*.tgz
+          node node_modules/@quantumlens/core/examples/review.mjs
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
           node node_modules/@quantumlens/core/examples/migration.mjs
