@@ -4,12 +4,29 @@
 
 Local Zcash visibility checks for mainnet. The TypeScript package bundles a synchronous Rust engine as WebAssembly. Both preview APIs accept asynchronous adapters. For a web app use a short-lived worker. No RPC, telemetry, wallet access or keys are required.
 
-## Try the alpha
+## Try the Open Source Developer Alpha
 
-Use Node.js 22.18 or later in an ESM project. Install the trusted local archive and try five fictional payments. The npm registry release is pending.
+Build from a trusted source checkout. The SDK has no independent security audit. These examples use fictional plans and run locally without a wallet, browser or node connection.
+
+Use Node.js 22.18 or later, pnpm 11.25.0, Rust with rustup and a native linker. From the repository root, install the WebAssembly target and the CLI version that matches the locked Rust dependency.
 
 ```sh
-npm install ./quantumlens-core-0.2.0-alpha.8.tgz
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+pnpm install --frozen-lockfile
+pnpm --filter @quantumlens/core build
+pnpm demo:review
+pnpm demo:recommend
+```
+
+The [review demo](examples/review.mjs) prints notices for five fictional payments. The [comparison demo](examples/recommend.mjs) starts with a recommendation for option 2 and exercises all five decisions. Rebuild after editing the Rust engine or TypeScript source so the examples run against your changes.
+
+### Try the SDK in another project
+
+Run `pnpm verify:sdk` at the repository root to build, type-check and test the SDK, check dependency notices and create a local archive in `dist/sdk/`. From an ESM project beside the QuantumLens checkout, install the archive you built. Adjust the relative path if needed.
+
+```sh
+npm install --ignore-scripts ../QuantumLens/dist/sdk/quantumlens-core-0.2.0-alpha.8.tgz
 node node_modules/@quantumlens/core/examples/review.mjs
 node node_modules/@quantumlens/core/examples/recommend.mjs
 ```
@@ -81,6 +98,8 @@ The SDK compares the presence of a public funding address, each recipient’s ad
 | `insufficient` | Fewer than two modeled options remain after excluding restricted plans. Recheck the proposed routes. |
 
 `recommendedIndex` is null unless the decision is `recommended`. Zero is a valid index. `assessments` always follows the input order, including restricted plans. `shortlist` contains the original indices of options that no other eligible option improves upon without a loss. It is empty for `incomplete` and `insufficient`.
+
+For example, if you insert a restricted plan between the two options above, the only comparison is between indices 0 and 2. The recommended index becomes 2. Show the restriction on the second option separately. The [comparison demo](examples/recommend.mjs) ends with this case.
 
 Each `PrivacyComparison` identifies a modeled pair by `left` and `right`. Use `leftAdvantages` and `rightAdvantages` for localized details. In this example the right side has one advantage, `{ field: "recipientAmount", index: 0 }`. A `recipientAddress` or `recipientAmount` index is a zero-based **recipient row**, separate from the candidate index. `sender` and `publicChange` apply to the transaction. An empty advantage list on both sides means equivalent exposure.
 

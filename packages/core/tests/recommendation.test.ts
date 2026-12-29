@@ -76,6 +76,15 @@ it("accepts readonly pool lists and keeps a unique best profile across permutati
   check([payout, crossing, same], "recommended", [2]);
 });
 
+it("describes only the modeled subset when a restricted plan leaves two options", () => {
+  const result = recommendPayment([crossing, restricted, same]);
+  expect(result.message).toContain("options the model can compare");
+  expect(result.recommendedIndex).toBe(2);
+  expect(result.comparisons).toStrictEqual([
+    { ...recommendPayment([crossing, same]).comparisons[0], left: 0, right: 2 },
+  ]);
+});
+
 it("keeps equivalent best profiles tied even with another, dominated option", () => {
   const other: Proposal = { ...crossing, inputs: ["orchard"] };
   const pairs = check([crossing, payout, other], "tie", [0, 2]);

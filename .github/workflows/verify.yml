@@ -58,6 +58,8 @@ jobs:
           cmp LICENSE packages/core/LICENSE
           cmp LICENSE crates/quantum-core/LICENSE
       - run: pnpm demo:wallet
+      - run: cargo run --locked -p quantum-core --example recommend
+      - run: pnpm demo:recommend
       - run: pnpm demo:pools
       - run: pnpm demo:migration
       - run: pnpm demo:preview

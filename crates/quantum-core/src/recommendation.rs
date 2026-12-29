@@ -17,10 +17,10 @@ pub enum Decision {
 }
 
 impl Decision {
-    fn message(self, comparisons: &[Comparison]) -> &'static str {
-        // Only describe a specific contrast when there is a single modeled pair.
-        // The structured advantages below cover every pair and recipient row.
-        if let [pair] = comparisons {
+    fn message(self, candidate_count: usize, comparisons: &[Comparison]) -> &'static str {
+        // A single modeled pair can remain after excluding restricted plans.
+        // "The other option" is unambiguous only for two submitted candidates.
+        if let (2, [pair]) = (candidate_count, comparisons) {
             use Advantage::*;
             let a = pair.left_advantages.as_slice();
             let b = pair.right_advantages.as_slice();
@@ -227,7 +227,7 @@ pub fn recommend_payment(candidates: &[Proposal]) -> Option<PrivacyRecommendatio
         decision,
         recommended_index: (decision == Decision::Recommended).then(|| shortlist[0]),
         shortlist,
-        message: decision.message(&comparisons),
+        message: decision.message(candidates.len(), &comparisons),
         assessments,
         comparisons,
     })
@@ -327,6 +327,29 @@ mod tests {
             result.comparisons[2].left_advantages,
             [RecipientAmount { index: 0 }]
         );
+    }
+
+    #[test]
+    fn summaries_acknowledge_the_modeled_subset_after_exclusions() {
+        let result = recommend_payment(&[
+            plan(Sapling, Ironwood),
+            plan(Ironwood, Orchard),
+            plan(Ironwood, Ironwood),
+        ])
+        .unwrap();
+        assert_eq!(result.recommended_index, Some(2));
+        assert_eq!(result.comparisons.len(), 1);
+        assert!(result.message.contains("options the model can compare"));
+
+        let trade = recommend_payment(&[
+            plan(Ironwood, Orchard),
+            plan(Transparent, Ironwood),
+            plan(Ironwood, Transparent),
+        ])
+        .unwrap();
+        assert_eq!(trade.decision, Decision::Tradeoff);
+        assert_eq!(trade.shortlist, [1, 2]);
+        assert!(trade.message.contains("shortlisted options"));
     }
 
     #[test]

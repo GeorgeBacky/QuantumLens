@@ -39,6 +39,7 @@ No signing key, live wallet or public chain is required. The opt-in [signing tes
 
 ## Send a pull request
 
+- Fork the project and create a branch from the latest `main`. Try a small synthetic example first. The [Rust recommendation demo](crates/quantum-core/examples/recommend.rs) runs with `cargo run --locked -p quantum-core --example recommend`. The [TypeScript demo](packages/core/examples/recommend.mjs) runs with `pnpm demo:recommend` after the [SDK build](README.md#build-and-run-the-examples).
 - Explain the user-visible result, the reason and the evidence. Link a relevant issue when available. Describe any compatibility change and update examples or the [SDK changelog](packages/core/CHANGELOG.md) for API changes.
 - Preserve unknown values. Keep review data out of analytics, storage, URLs and logs. A proposal preview cannot authorize a spend. Show how you handled edits and late responses when changing wallet flows.
 - Run `pnpm check:git`, `pnpm lint` and `git diff --cached --check`. Inspect the staged paths and content. Exclude archives, build output, machine settings and local evidence.
@@ -46,4 +47,4 @@ No signing key, live wallet or public chain is required. The opt-in [signing tes
 - For UI changes, check narrow screens, keyboard use, reduced motion and offline behavior. For API changes, update the developer playground and examples. Keep the offline edition self-contained.
 - Open the pull request against `main`. Include only work you can share under the [MIT license](LICENSE). Keep applicable [third-party notices](THIRD_PARTY_NOTICES.md) and describe any new sources or generated files. Check upstream contribution rules separately before proposing a change to another project.
 
-Maintainers can use the [repository opening checklist](docs/PUBLIC_RELEASE.md) to review visibility, reporting channels and release permissions separately.
+External contributions may wait for a maintainer to review the workflow before GitHub runs CI. The `verify` check runs on every pull request. Wallet checks depend on the files changed. The repository owner reviews contributions and approves any future release. See the [maintainer checklist](docs/PUBLIC_RELEASE.md) for reporting channels and release permissions.

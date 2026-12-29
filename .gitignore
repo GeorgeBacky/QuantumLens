@@ -8,6 +8,7 @@ out/
 target/
 *.tsbuildinfo
 *.tgz
+*.crate
 *.exe
 *.dll
 *.node
@@ -34,6 +35,8 @@ __pycache__/
 .env*
 !.env.example
 .npmrc
+**/.cargo/credentials
+**/.cargo/credentials.toml
 .netrc
 .dev.vars*
 .vercel/

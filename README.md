@@ -13,9 +13,19 @@ QuantumLens helps Zcash wallets explain **what a payment could reveal on the pub
 
 A wallet can run the [Rust SDK](crates/quantum-core/README.md) directly or use the [TypeScript SDK](packages/core/README.md), which bundles the same engine as WebAssembly. Both return English messages and codes a wallet can translate. The [web app](#run-the-web-app) lets you explore the model with examples.
 
-**Local alpha** · [`@quantumlens/core 0.2.0-alpha.8`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.3`](crates/quantum-core/Cargo.toml)
+**Open Source Developer Alpha** · [`@quantumlens/core 0.2.0-alpha.8`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.3`](crates/quantum-core/Cargo.toml) · [MIT](LICENSE)
 
-Use this checkout or a trusted local package archive. The package is unpublished on npm. No independent security audit has been completed.
+Build from source and try the examples with invented payments. This alpha ships source code only. It has no official npm or crates.io release, wallet installer or independent security audit. Keep real funds and private wallet data out of the examples.
+
+**Try it with Rust** from a terminal with Git, Cargo and a native linker. The demo compares payment options without a wallet, browser or Zcash node.
+
+```sh
+git clone https://github.com/GeorgeBacky/QuantumLens.git
+cd QuantumLens
+cargo run --locked -p quantum-core --example recommend
+```
+
+For **TypeScript**, follow the [WebAssembly build steps](#build-and-run-the-examples) and run `pnpm demo:recommend`. To help improve the SDK, start with a [synthetic test case](CONTRIBUTING.md#find-a-starting-point). Report sensitive findings through the [security policy](SECURITY.md#reporting).
 
 ## What a wallet can show
 
@@ -114,7 +124,9 @@ The [Zingo PC integration](integrations/zingo-pc/README.md) adds a review to **S
 
 An eligible transparent payment also offers **Compare a Unified Address**. Zingo previews a second proposal for the same amount using the full address supplied by the user. The Rust SDK compares on-chain visibility locally. The wallet displays both fees and leaves the original payment unchanged. See the [two unsigned regtest comparisons](integrations/zingo-pc/regtest/comparisons.json).
 
-The [Zingo CLI integration](integrations/zingo/README.md) adds the report to an opt-in `send` proposal. Both prototypes use [the same adapter](integrations/zingo/quantumlens.rs) in separate, pinned checkouts. These are private trials with no upstream endorsement. Use only synthetic data or isolated regtest rewards.
+The [Zingo CLI integration](integrations/zingo/README.md) adds the report to an opt-in `send` proposal. Both prototypes use [the same adapter](integrations/zingo/quantumlens.rs) in separate, pinned checkouts. These independent experiments have no upstream endorsement. Use only synthetic data or isolated regtest rewards.
+
+In the [Windows Hello trial](integrations/zingo-pc/hello/README.md#device-results), a dedicated Electron test app showed the recommended plan. After device approval, Zingo signed a shielded payment on local regtest. A second wallet recovered the note. A separate cancellation test left both local chains unchanged. The SDK supplies the privacy assessment. Zingo handles authorization, signing and submission.
 
 The [Windows x64 replay](integrations/zingo-pc/windows/README.md) displays recorded reports without signing. The separate [regtest runner](integrations/zingo-pc/regtest/SIGNING.md) exercises native signing, mined confirmations, a fresh recipient scan and overlapping shield quotes on two local chains. See the [technical review](integrations/zingo-pc/REVIEW.md) and [external audit scope](integrations/zingo-pc/AUDIT.md) for evidence and outstanding checks.
 
@@ -136,7 +148,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 | --- | --- |
 | `pnpm verify:sdk` | Build, type checks, Rust and TypeScript tests, dependency notices and a local archive in `dist/sdk/` without browser setup |
 | `pnpm demo:review` | Five payment plans and the messages a user would see |
-| `pnpm demo:recommend` | A recommendation, a tradeoff, a tie and two cases with too little evidence |
+| `pnpm demo:recommend` | Five decision types and a comparison that keeps the original indices after excluding a restricted option |
 | `pnpm demo:wallet-preview` | Indexed payment order, cancellation and unsupported plans |
 | `pnpm demo:preview` | Draft edits and late responses |
 | `pnpm demo:pools` | [Wallet pool flags](packages/core/README.md#wallet-pool-review) and the [synthetic summary file](packages/core/examples/example.qlens.json) |

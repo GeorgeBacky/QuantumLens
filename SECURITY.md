@@ -36,7 +36,11 @@ Keep the previous verified site and its checksums offline. If the hosted bytes o
 
 ## Reporting
 
-Never share a private key, seed phrase, viewing key, address, transaction identifier or real wallet screenshot in an issue. Use synthetic data and include the affected version, platform, expected behavior and minimal reproduction. Report sensitive issues to maintainers privately. This preview has no public reporting endpoint yet. Enable private security reporting and verify the contact channel before distribution.
+For a security flaw or privacy leak, sign in to GitHub and open [QuantumLens Security](https://github.com/GeorgeBacky/QuantumLens/security). Select **Report a vulnerability** to send a [private report](https://github.com/GeorgeBacky/QuantumLens/security/advisories/new) to the repository maintainer. If the private form is unavailable, withhold details. You can ask for a private contact in an issue without describing the finding or identifying anyone affected.
+
+Include the affected component, commit or SDK version, platform, expected behavior, observed impact and a minimal reproduction with invented data. Never include a seed, key, address, transaction identifier, wallet file, raw log, QR code or real wallet screenshot, even in a private report. Keep findings out of public issues, pull requests and CI output.
+
+The repository owner triages reports against `main`, coordinates fixes privately and decides when to publish an advisory with the reporter. This developer alpha has no supported production release. For conduct complaints use the [conduct reporting channel](CODE_OF_CONDUCT.md#reporting-and-response).
 
 ## Release verification
 

@@ -8,7 +8,7 @@ Harassment, discrimination, threats, unwanted sexual attention, intimidation, de
 
 ## Reporting and response
 
-Use the platform’s private **Report abuse** control for abusive GitHub content. If you have an established private maintainer contact, you may also report the incident there. Share only the minimum context and links needed. Do not post a public issue about personal conduct. Use a different maintainer or the platform if a maintainer is involved.
+Report abusive behavior privately through [GitHub Support](https://support.github.com/contact/report-abuse?category=report-abuse&report=other&report_type=unspecified) or the [Report abuse control](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam) on the content. GitHub Support receives those reports directly. Use that route if the repository owner is involved. If you already have a private contact with an uninvolved maintainer, you may also ask them to intervene. Share only the minimum context and links needed. Do not post a public issue about personal conduct.
 
 Maintainers should acknowledge reports privately, protect the reporter’s identity as far as possible, hear the relevant parties and recuse themselves when personally involved. Depending on the impact and pattern of conduct, they may request a correction, remove content, restrict participation or exclude a participant. Ask an uninvolved maintainer for reconsideration where one is available.
 

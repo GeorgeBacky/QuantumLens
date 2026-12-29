@@ -1,5 +1,9 @@
 # SDK changelog
 
+## Unreleased
+
+- When restricted plans leave just two modeled options, the summary now makes clear that the comparison covers a subset of the submitted plans. Rankings and original candidate indices are unchanged. The Rust and TypeScript examples both demonstrate this case.
+
 ## 0.2.0-alpha.8
 
 - Adds `recommendPayment` and `recommendWalletPayment` for 2–8 alternatives to the same payment. The SDK reports the fields each option protects, preserves original indices and withholds a recommendation on ties, tradeoffs, partial coverage or insufficient eligible options.

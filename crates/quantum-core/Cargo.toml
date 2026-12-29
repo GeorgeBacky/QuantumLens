@@ -5,7 +5,7 @@ version = "0.2.0-alpha.3"
 edition = "2024"
 description = "Local Zcash payment visibility reviews for wallet confirmation screens"
 repository = "https://github.com/GeorgeBacky/QuantumLens"
-include = ["src/*.rs", "examples/wallet.rs", "README.md", "LICENSE"]
+include = ["src/*.rs", "examples/wallet.rs", "examples/recommend.rs", "README.md", "LICENSE"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

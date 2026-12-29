@@ -2,9 +2,21 @@
 
 A native Rust SDK for Zcash wallets. Explain what a payment could reveal on the blockchain before the user signs. The same Rust code supplies the messages in the TypeScript package through WebAssembly.
 
-**Local alpha · Mainnet model · MIT**
+**Open Source Developer Alpha · Mainnet model · MIT**
 
-Use a trusted checkout. This release has no independent security audit.
+Use a trusted source checkout. The SDK has no independent security audit.
+
+## Run the Rust examples
+
+Use Rust with a native linker. Run these commands from the repository root. The examples use fictional pool categories and need no wallet, browser, Node.js or WebAssembly toolchain.
+
+```sh
+cargo test --locked -p quantum-core
+cargo run --locked -p quantum-core --example wallet
+cargo run --locked -p quantum-core --example recommend
+```
+
+The [wallet example](examples/wallet.rs) prints `["hidden","inferable","public","unknown"]`. The [recommendation example](examples/recommend.rs) checks all five decisions. Its last case excludes a restricted plan and keeps the original option numbers.
 
 ## Add the local dependency
 
@@ -55,6 +67,8 @@ assert_eq!(result.comparisons[0].right_advantages, [Advantage::RecipientAmount {
 The engine compares funding address exposure, each recipient’s address and amount, and the number of public change outputs. Inferable and directly readable amounts both count as exposed. An option must improve at least one field without exposing more in any other field against each eligible alternative. Check fees separately.
 
 Only `Decision::Recommended` returns a candidate index. `Tie` and `Tradeoff` preserve the alternatives on the shortlist. Any partial assessment produces `Incomplete`. Restricted plans stay in the assessment list but do not participate. If fewer than two modeled plans remain and none are partial, the result is `Insufficient`. Invalid inputs return `None`.
+
+All candidate indices refer to the original slice. If the middle plan of three is restricted, display that restriction separately. The only possible comparison is between indices 0 and 2.
 
 For indexed plans use `wallet::recommend_wallet_payment(&plans)`. Storage order may differ, but each plan must use the same local `display_order`. Handle `WalletPlanError` by clearing all prior suggestions. Never automatically execute a recommended plan.
 

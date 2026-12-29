@@ -3,3 +3,6 @@ contact_links:
   - name: Security or privacy concern
     url: https://github.com/GeorgeBacky/QuantumLens/blob/main/SECURITY.md#reporting
     about: Read the private reporting instructions before sharing any details.
+  - name: Report abuse privately
+    url: https://github.com/GeorgeBacky/QuantumLens/blob/main/CODE_OF_CONDUCT.md#reporting-and-response
+    about: Find the GitHub Support reporting form. Keep personal details out of issues.

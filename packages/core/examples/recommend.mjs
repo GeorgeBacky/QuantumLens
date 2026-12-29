@@ -17,6 +17,8 @@ for (const [options, expected, pick] of [
   [[crossing, { ...direct, inputs: ["orchard"] }], "tie", null],
   [[incomplete, direct], "incomplete", null],
   [[direct, restricted], "insufficient", null],
+  // The restricted plan still occupies index 1. Compare indices 0 and 2.
+  [[crossing, restricted, direct], "recommended", 2],
 ]) {
   const result = recommendPayment(options);
   assert.equal(result.decision, expected);
