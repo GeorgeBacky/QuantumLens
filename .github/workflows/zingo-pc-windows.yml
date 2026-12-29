@@ -6,11 +6,15 @@ on:
         description: Build only the isolated test runner
         type: boolean
         default: false
+      hello_only:
+        description: Build the isolated Windows Hello NU8 test add-on only
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   native:
-    if: github.event.repository.private
+    if: github.event.repository.private && !inputs.hello_only
     runs-on: windows-2025
     timeout-minutes: 75
     env:
@@ -81,3 +85,40 @@ jobs:
             ${{ runner.temp }}/desktop/build/vcruntime*.dll
           if-no-files-found: error
           retention-days: 3
+  hello:
+    if: github.event.repository.private && inputs.hello_only && !inputs.tests_only
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+      - name: Build the restricted NU8 add-on without opening any wallet
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
+          node integrations/zingo-pc/hello/prepare.mjs "$env:RUNNER_TEMP/desktop"
+          rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-msvc
+          Set-Location "$env:RUNNER_TEMP/desktop/native"
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+          cargo build --config ../hello.toml --frozen --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params,quantumlens-fixtures
+          Copy-Item target/x86_64-pc-windows-msvc/debug/zingolib_native.dll "$env:RUNNER_TEMP/native.node"
+          Set-Location "$env:RUNNER_TEMP"
+          node -e "const a=require('node:assert/strict'); const n=require('./native.node'); a.deepEqual(Object.keys(n).sort(),['checkWindowsHello','confirm','deinitialize','helloReceived','helloStart','parse_address','poll_sync','send','stop_sync','verifyWindowsUser'].sort())"
+          Get-FileHash native.node -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zingo-pc-hello-regtest-only
+          path: ${{ runner.temp }}/native.node
+          if-no-files-found: error
+          retention-days: 1
