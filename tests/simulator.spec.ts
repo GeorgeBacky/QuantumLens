@@ -248,6 +248,33 @@ test("keyboard users can try one address change, undo it and keep their amount",
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(value);
 });
 
+test("closing the recipient picker preserves a fast move to the amount field", {
+  tag: "@beta",
+}, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/simulator/");
+  await expect(amount(page)).toBeEnabled();
+  const recipient = page.getByRole("combobox", { name: "Send to" });
+  // Move focus at the moment the popup closes, before its deferred focus
+  // restoration. This models the timing of a fast edit without a sleep.
+  await recipient.evaluate((trigger) => {
+    const observer = new MutationObserver(() => {
+      if (trigger.getAttribute("aria-expanded") !== "false") return;
+      observer.disconnect();
+      const input = document.querySelector<HTMLInputElement>("#amount");
+      input?.focus();
+      input?.select();
+    });
+    observer.observe(trigger, { attributes: true, attributeFilter: ["aria-expanded"] });
+  });
+  await recipient.click();
+  await page.getByRole("option", { name: "PQ transparent", exact: true }).click();
+  await expect(recipient).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.type("7");
+  await expect(amount(page)).toBeFocused();
+  await expect(amount(page)).toHaveValue("7");
+});
+
 test("320px keeps visibility hints, long amounts and suggested edits in reach", {
   tag: "@beta",
 }, async ({ page }) => {

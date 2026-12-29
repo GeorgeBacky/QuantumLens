@@ -64,6 +64,11 @@ function Picker({
             position="popper"
             sideOffset={6}
             collisionPadding={14}
+            onCloseAutoFocus={(event) => {
+              // Radix restores focus after the popup unmounts. A quick edit
+              // can already be in progress when that callback arrives.
+              if (document.activeElement?.id === "amount") event.preventDefault();
+            }}
           >
             <Select.Viewport>
               {choices.map((type) => (
