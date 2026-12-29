@@ -28,20 +28,18 @@ test("the two wallet examples agree with hand-checked visibility", async () => {
 
 test("QR files decode locally and never open links or expose their contents", async ({ page }) => {
   await page.goto("/inspector/");
+  await expect(page.getByRole("button", { name: "Open simulator" })).toBeEnabled();
   await page.waitForLoadState("networkidle");
   const requests: string[] = [];
   page.on("request", (r) => {
     if (/^https?:/.test(r.url())) requests.push(r.url());
   });
   const upload = async (data: string) =>
-    page.getByLabel("Read QR image").setInputFiles(
-      {
-        name: "test.png",
-        mimeType: "image/png",
-        buffer: await QRCode.toBuffer(data),
-      },
-      { timeout: 2000 },
-    );
+    page.getByLabel("Read QR image").setInputFiles({
+      name: "test.png",
+      mimeType: "image/png",
+      buffer: await QRCode.toBuffer(data),
+    });
   await upload("zcash:invalid?amount=10");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("address only");
   await expect(page.locator("#address")).toHaveValue("");

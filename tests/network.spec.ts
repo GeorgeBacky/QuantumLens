@@ -126,7 +126,9 @@ test("reviewed upgrades compare the provider's branch at its own height and upda
 test("a node reading ages out even when the main snapshot remains fresh", async ({ page }) => {
   const data = withHistory();
   data.tip.observedAt -= 355000;
-  await page.clock.install({ time: new Date(data.observedAt) });
+  // Loading the browser must not consume the tip's last five seconds of freshness.
+  await page.clock.install({ time: new Date(data.observedAt - 60000) });
+  await page.clock.pauseAt(new Date(data.observedAt));
   await page.route("**/network/summary.json", (route) => route.fulfill({ json: data }));
   await page.goto("/network/#upgrades");
   await expect(page.locator(".tip-reading")).toContainText("matches NU8");
