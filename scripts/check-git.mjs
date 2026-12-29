@@ -36,6 +36,8 @@ const local = [
   "dist/release/quantumlens-release.json",
   "dist/release/quantumlens-release.json.sig",
   "dist/release/QuantumLens.html",
+  "dist/beta-example/site/index.html",
+  "dist/beta-example/site.sha256",
 ];
 const source = [
   "Cargo.lock",

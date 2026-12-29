@@ -19,6 +19,7 @@ import {
 import { motion } from "motion/react";
 import type { Ref } from "react";
 import { endpoints, hasChanges, useSession } from "@/lib/session";
+import type { Preview } from "./setup";
 import { Button } from "./ui/button";
 
 const labels = { hidden: "Hidden", public: "Public", inferable: "Inferable" };
@@ -44,7 +45,7 @@ export const explanations = {
       "This example keeps the payment in one shielded pool. The recipient knows the amount. People reading the blockchain can’t see it.",
     public: "Anyone can see the exact amount sent to a transparent address on the blockchain.",
     inferable:
-      "Anyone can see the total entering the shielded pool. With one recipient and no other payments in this example, that reveals the individual payment amount.",
+      "The blockchain shows the total entering the shielded pool. This example has just one recipient, so anyone can work out the individual payment amount from that total.",
   },
   fee: {
     public:
@@ -67,7 +68,7 @@ export function explanation({ visibility }: PrivacyReport) {
     return "Anyone can see the recipient’s address and how much you sent. Your address stays hidden.";
   }
   if (visibility.recipient === "hidden")
-    return "Your address is public. The recipient’s address stays hidden, but someone can work out the amount.";
+    return "Anyone can see your address and work out the amount from the public total. The recipient’s address stays hidden.";
   return "Anyone can see both addresses, the amount you sent and the network fee on the blockchain.";
 }
 
@@ -81,7 +82,24 @@ export function Status({ value }: { value: Visibility }) {
   );
 }
 
-function Findings({ report }: { report: PrivacyReport }) {
+function Suggestion({ report, onTry }: { report: PrivacyReport; onTry: Preview["change"] }) {
+  const field = report.to === "shielded" ? "from" : "to";
+  const type = report[field] === "shielded" ? "transparent" : "shielded";
+  return (
+    <Button
+      variant="link"
+      className="try-route min-h-11 text-sm"
+      onClick={() => onTry(field, type)}
+      aria-controls={`send-${field}`}
+      aria-description="Changes one address type in the draft and keeps your amount."
+    >
+      Try a {type} {field === "to" ? "recipient" : "sender"}
+      <ArrowRight size={16} />
+    </Button>
+  );
+}
+
+function Findings({ report, onTry }: { report: PrivacyReport; onTry?: Preview["change"] }) {
   const shielded =
     report.visibility.sender === "hidden" && report.visibility.recipient === "hidden";
   const Icon = shielded ? ShieldCheck : report.visibility.amount === "inferable" ? ScanEye : Eye;
@@ -91,9 +109,12 @@ function Findings({ report }: { report: PrivacyReport }) {
         <div className="finding-symbol">
           <Icon size={27} strokeWidth={1.7} />
         </div>
-        <div id="report-outcome">
-          <h3>{verdict(report)}</h3>
-          <p>{explanation(report)}</p>
+        <div>
+          <div id="report-outcome">
+            <h3>{verdict(report)}</h3>
+            <p>{explanation(report)}</p>
+          </div>
+          {onTry && <Suggestion report={report} onTry={onTry} />}
         </div>
       </div>
       <div className="details">
@@ -122,16 +143,46 @@ function Findings({ report }: { report: PrivacyReport }) {
   );
 }
 
+function DraftChanges() {
+  const { draft, report } = useSession();
+  const amount = draft.amount.trim().replace(",", ".");
+  return (
+    <dl id="report-changes" className="draft-changes">
+      {(["from", "to"] as const).map((field) =>
+        draft[field] === report[field] ? null : (
+          <div key={field}>
+            <dt>{field === "from" ? "Sender" : "Recipient"}</dt>
+            <dd className="flex items-center gap-2">
+              <span>{endpoints[report[field]].label}</span>
+              <ArrowRight size={15} />
+              <span className="sr-only">to</span>
+              <span data-endpoint={draft[field]}>{endpoints[draft[field]].label}</span>
+            </dd>
+          </div>
+        ),
+      )}
+      {amount !== (report.amount ?? "") && (
+        <div>
+          <dt>Amount</dt>
+          <dd>{!amount ? "Removed" : report.amount ? "Edited" : "Added"}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export function Report({
   ref,
   notice,
   onUndo,
   onEdit,
+  onTry,
 }: {
   ref: Ref<HTMLElement>;
   notice: string;
   onUndo: () => void;
   onEdit: () => void;
+  onTry: Preview["change"];
 }) {
   const { report, revision, isExample } = useSession();
   const changed = useSession(hasChanges);
@@ -142,7 +193,9 @@ export function Report({
       ref={ref}
       className="panel report"
       aria-labelledby="report-title"
-      aria-describedby={changed ? "report-draft report-draft-help" : "report-outcome"}
+      aria-describedby={
+        changed ? "report-draft report-changes report-draft-help" : "report-outcome"
+      }
     >
       <div className="panel-top">
         <h2 id="report-title">
@@ -168,11 +221,12 @@ export function Report({
       {changed ? (
         <div className="pending">
           <div className="pending-copy">
-            <PencilLine size={28} />
-            <h3 id="report-draft">Your payment has changed</h3>
-            <p id="report-draft-help">
-              Choose “Simulate transaction” to see what the new payment would reveal.
-            </p>
+            <h3 id="report-draft" className="flex items-center gap-3">
+              <PencilLine className="text-link" size={21} />
+              Payment has changed
+            </h3>
+            <p id="report-draft-help">Choose “Simulate transaction” to update the report.</p>
+            <DraftChanges />
             <Button variant="link" onClick={onUndo}>
               <Undo2 size={16} /> Undo changes
             </Button>
@@ -209,7 +263,7 @@ export function Report({
               </span>
             )}
           </div>
-          <Findings report={report} />
+          <Findings report={report} onTry={onTry} />
         </motion.div>
       )}
       <Button variant="link" className="edit-payment" onClick={onEdit}>

@@ -53,6 +53,27 @@ async function adapter() {
   assert.ok(existsSync(path), "The server needs a public summary collector");
   return import(pathToFileURL(path).href);
 }
+test("direct navigation after a rebuild serves the new page assets without a home visit", async (t) => {
+  const { createPreviewServer } = await import("../apps/web/scripts/serve.mjs");
+  const directory = await mkdtemp(resolve(tmpdir(), "ql-page-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(resolve(directory, "inspector"));
+  await writeFile(resolve(directory, "index.html"), "example");
+  await writeFile(resolve(directory, "inspector/index.html"), "first");
+  const server = await createPreviewServer({ directory });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  await writeFile(resolve(directory, "second.css"), "body{}");
+  await writeFile(resolve(directory, "inspector/index.html"), "second");
+  await writeFile(resolve(directory, "summary.json.111.tmp"), "unpublished");
+  assert.equal(await (await fetch(`${base}/inspector/`)).text(), "second");
+  const css = await fetch(`${base}/second.css`);
+  assert.equal(css.status, 200);
+  assert.equal(await css.text(), "body{}");
+  assert.equal((await fetch(`${base}/summary.json.111.tmp`)).status, 404);
+});
 test("the static preview reads new validated snapshots published after startup", async (t) => {
   const { createPreviewServer } = await import("../apps/web/scripts/serve.mjs");
   const { normalize } = await adapter();

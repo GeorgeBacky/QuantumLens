@@ -26,6 +26,9 @@
   background: var(--mint);
   border-radius: 50%;
 }
+.compact-privacy {
+  display: none;
+}
 .local:hover {
   border-color: var(--muted);
 }
@@ -163,12 +166,17 @@
   font-weight: 400;
   margin-left: 5px;
 }
+.label .change-note {
+  color: var(--accent);
+  font-size: 13px;
+  margin-left: 9px;
+}
 .inspect-link,
 .swap {
   display: inline-flex;
   align-items: center;
-  margin: -11px -3px -11px auto;
-  min-height: 42px;
+  margin: -11px -3px -4px auto;
+  min-height: 40px;
   font-size: 13px;
   font-weight: 470;
   color: var(--muted);
@@ -219,6 +227,7 @@
   outline: none;
 }
 .select {
+  container-type: inline-size;
   font-weight: 515;
   letter-spacing: -0.015em;
 }
@@ -271,15 +280,28 @@
 .type-icon {
   color: var(--tone);
 }
-.select > small {
+.selection {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.25;
+}
+.selection small {
   color: var(--muted);
   font-size: 13px;
   font-weight: 410;
-  margin-left: auto;
   white-space: nowrap;
 }
-.select > span:last-child {
-  margin-left: 1px;
+@container (max-width: 290px) {
+  .selection {
+    display: grid;
+    gap: 1px;
+  }
+  .selection small {
+    font-size: 12px;
+  }
 }
 
 .select-option > div {
@@ -368,6 +390,10 @@
 .finding[data-shielded="true"] {
   --signal: var(--mint);
 }
+.finding .try-route {
+  color: var(--signal);
+  margin-block: 1px -10px;
+}
 .finding h3,
 .pending h3 {
   font:
@@ -447,13 +473,16 @@ details[open] > summary .caret {
   align-items: center;
   gap: 7px;
   margin-left: auto;
-  color: var(--amber);
+  color: var(--body);
   font-size: 14px;
   font-weight: 475;
   min-width: 78px;
 }
 .visibility[data-value="hidden"] {
   color: var(--mint);
+}
+.visibility[data-value="inferable"] {
+  color: var(--amber);
 }
 
 .details details[open] summary {
@@ -475,17 +504,43 @@ details[open] > summary .caret {
   line-height: 1.5;
 }
 .pending-copy {
-  margin: auto;
-  text-align: center;
-  padding: 24px 0;
-  max-width: 390px;
+  padding: 12px 0;
 }
-.pending-copy > svg {
-  color: var(--accent);
-  margin: 0 auto 15px;
+.pending-copy h3 {
+  color: var(--text);
 }
 .pending-copy p {
   color: var(--muted);
+}
+.draft-changes {
+  container-type: inline-size;
+  margin-top: 20px;
+  color: var(--body);
+}
+.draft-changes > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-block: 13px;
+  border-top: 1px solid var(--line);
+}
+.draft-changes dd {
+  font-size: 14px;
+}
+.draft-changes dd > :first-child,
+.draft-changes svg {
+  color: var(--muted);
+}
+.draft-changes [data-endpoint] {
+  font-weight: 500;
+  color: var(--tone);
+}
+@container (max-width: 328px) {
+  .draft-changes dt {
+    flex-basis: 100%;
+  }
 }
 .pending-copy button,
 .edit-payment,
@@ -503,7 +558,7 @@ details[open] > summary .caret {
   display: inline-flex;
 }
 .previous {
-  margin-top: 10px;
+  margin-top: auto;
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
@@ -942,15 +997,6 @@ details[open] > summary .caret {
     gap: 9px;
     padding-inline: 12px;
   }
-  .select small {
-    font-size: 12px;
-  }
-  .select[data-endpoint="pqTransparent"] small {
-    display: none;
-  }
-  .select[data-endpoint="pqTransparent"] > span:last-child {
-    margin-left: auto;
-  }
   .finding {
     gap: 12px;
   }
@@ -963,12 +1009,6 @@ details[open] > summary .caret {
   }
 }
 @media (max-width: 1000px) {
-  .select > small {
-    display: none;
-  }
-  .select > span:last-child {
-    margin-left: auto;
-  }
   .intro-copy h1 {
     font-size: 4.65vw;
   }
@@ -1050,12 +1090,6 @@ details[open] > summary .caret {
   .label {
     font-size: 14px;
   }
-  .select > small {
-    display: block;
-  }
-  .select > span:last-child {
-    margin-left: 1px;
-  }
   .finding-symbol {
     display: grid;
   }
@@ -1111,9 +1145,6 @@ details[open] > summary .caret {
   }
   .panel h2 {
     white-space: nowrap;
-  }
-  .pending-copy {
-    padding-block: 12px;
   }
 }
 @media (max-width: 520px) {
@@ -1173,7 +1204,8 @@ details[open] > summary .caret {
   .finding-symbol {
     display: none;
   }
-  .finding h3 {
+  .finding h3,
+  .pending h3 {
     font-size: 22px;
   }
   .finding p {
@@ -1239,9 +1271,6 @@ details[open] > summary .caret {
   .caret {
     margin-left: 0;
   }
-  .select > small {
-    font-size: 12px;
-  }
   .select {
     gap: 8px;
     padding-inline: 11px;
@@ -1268,19 +1297,25 @@ details[open] > summary .caret {
   .select {
     font-size: 15px;
   }
-  .select small {
-    font-size: 11.5px;
-  }
 }
 @media (max-width: 377px) {
   .actions .local {
+    min-width: 40px;
+    justify-content: center;
+  }
+  .local i,
+  .local span {
     display: none;
   }
-  .select > small {
-    display: none;
+  .compact-privacy {
+    display: block;
+    color: var(--mint);
   }
-  .select > span:last-child {
-    margin-left: auto;
+  .currency input {
+    font-size: 16px;
+  }
+  .pending h3 {
+    font-size: 20px;
   }
   .details summary {
     gap: 6px;

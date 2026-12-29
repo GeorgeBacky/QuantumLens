@@ -29,11 +29,12 @@ test("home, example and simulator stay local and agree on the shielded preset", 
   await page.getByRole("link", { name: "Try an example" }).click();
   const report = page.locator(".sample");
   await expect(report.getByText("Public", { exact: true })).toHaveCount(3);
-  const shielded = page.getByRole("button", { name: "Shielded", exact: true });
+  const recipient = page.getByRole("group", { name: "Send to", exact: true });
+  const shielded = recipient.getByRole("button", { name: "Shielded", exact: true });
   await shielded.press("Enter");
   await expect(shielded).toHaveAttribute("aria-pressed", "true");
   await expect(report.getByText("Hidden", { exact: true })).toHaveCount(3);
-  await page.getByRole("button", { name: "Transparent", exact: true }).click();
+  await recipient.getByRole("button", { name: "Transparent", exact: true }).click();
   await expect(report.getByText("Public", { exact: true })).toHaveCount(3);
   await shielded.click();
   await page.getByRole("link", { name: "Open this example" }).click();
@@ -47,6 +48,66 @@ test("home, example and simulator stay local and agree on the shielded preset", 
   expect(await context.cookies()).toEqual([]);
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   expect(issues).toEqual([]);
+});
+
+test("the small-screen comparison matches all four presets and stays local until opened", {
+  tag: "@beta",
+}, async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#example");
+  await page.waitForLoadState("networkidle");
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await context.setOffline(true);
+  const sample = page.locator(".sample");
+  const open = sample.getByRole("link", { name: "Open this example" });
+  for (const [from, to, states, hash] of [
+    ["Shielded", "Transparent", ["Hidden", "Public", "Public", "Public"], ""],
+    ["Shielded", "Shielded", ["Hidden", "Hidden", "Hidden", "Public"], "#shielded-example"],
+    ["Transparent", "Shielded", ["Public", "Hidden", "Inferable", "Public"], "#shielding-example"],
+    ["Transparent", "Transparent", ["Public", "Public", "Public", "Public"], "#public-example"],
+  ] as const) {
+    for (const [group, name] of [
+      ["Send from", from],
+      ["Send to", to],
+    ]) {
+      const option = page
+        .getByRole("group", { name: group, exact: true })
+        .getByRole("button", { name, exact: true });
+      await option.press("Enter");
+      await expect(option).toHaveAttribute("aria-pressed", "true");
+      await expect(option).toBeFocused();
+    }
+    await expect(sample.locator("dd")).toHaveText([...states]);
+    if (hash === "#shielding-example") {
+      await expect(sample.getByRole("status")).toContainText("The sender’s address is public");
+    }
+    await expect(open).toHaveAttribute("href", `/simulator/${hash}`);
+    await expect(sample.locator("dd").nth(2)).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  }
+  expect(requests).toEqual([]);
+  await context.setOffline(false);
+  await open.click();
+  await expect(page).toHaveURL(/\/simulator\/#public-example$/);
+  await expect(page.getByText("Fully public", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Amount (optional)")).toHaveValue("1.50");
+});
+
+test("home offers direct routes by task without opening a menu", { tag: "@beta" }, async ({
+  page,
+}) => {
+  await page.goto("/");
+  const choices = page.getByRole("navigation", { name: "More privacy checks" });
+  for (const [name, path] of [
+    ["Open address inspector", "inspector"],
+    ["Review my balances", "wallet"],
+    ["Check wallet readiness", "readiness"],
+    ["Preview a transfer between pools", "migration"],
+  ]) {
+    await expect(choices.getByRole("link", { name })).toHaveAttribute("href", `/${path}/`);
+  }
 });
 
 test("the inferable example opens a matching transparent-to-shielded report", async ({ page }) => {

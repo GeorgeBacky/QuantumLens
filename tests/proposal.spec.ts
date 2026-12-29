@@ -129,6 +129,44 @@ test("wallet checks show missing information and reset", async ({ page }) => {
   await page.getByRole("button", { name: "Reset checks" }).click();
   await expect(page.getByLabel("Sync complete")).toHaveValue("unknown");
 });
+
+test("wallet readiness distinguishes an unknown answer from missing support on mobile", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/readiness/");
+  await page.waitForLoadState("networkidle");
+  const calls: string[] = [];
+  context.on("request", (r) => {
+    if (!r.url().startsWith("blob:")) calls.push(r.url());
+  });
+  await context.setOffline(true);
+  const checks = page.locator(".resource-check");
+  const sync = checks.getByRole("combobox", { name: "Sync complete", exact: true });
+  const next = checks.getByRole("region", { name: "What to check next" });
+  await expect(sync).toHaveAccessibleDescription(/latest block/);
+  await expect(next).toContainText("Check whether your wallet has finished syncing");
+  await sync.selectOption("no");
+  await expect(next).toContainText("Wait for sync to finish");
+  await sync.selectOption("yes");
+  await checks.getByLabel("NU8 support").selectOption("yes");
+  await checks.getByLabel("Ironwood payments").selectOption("yes");
+  const pq = checks.getByLabel("Receive PQ transparent payments");
+  await expect(pq).toHaveAccessibleDescription(/post-quantum/i);
+  await pq.selectOption("no");
+  await checks.getByRole("button", { name: "View next steps" }).press("Enter");
+  await expect(next).toBeFocused();
+  await expect(next).toContainText("You marked receiving as unsupported");
+  await expect(next).not.toContainText("confirmed all four");
+  await pq.selectOption("yes");
+  await expect(next).toContainText("confirmed all four");
+  await checks.getByRole("button", { name: "Reset checks" }).click();
+  await expect(sync).toHaveValue("unknown");
+  await expect(next).toContainText("Check whether your wallet has finished syncing");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(calls).toEqual([]);
+});
 test("Sapling cannot be funded by a transparent input alone", async ({ page }) => {
   await page.goto("/inspector/");
   await page.waitForLoadState("networkidle");

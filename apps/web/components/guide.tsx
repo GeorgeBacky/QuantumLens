@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { examples } from "@/generated/examples";
+import { routes } from "@/lib/examples";
 import { endpoints } from "@/lib/session";
 import { Brand } from "./brand";
 import { EndpointIcon, PaymentFlow } from "./flow";
@@ -24,10 +25,6 @@ import { Button } from "./ui/button";
 type Lesson = keyof typeof examples;
 type Example = (typeof examples)[Lesson];
 type Mode = Example["from"] | Example["to"];
-const routes = {
-  transparent: { transparent: "publicPayment", shielded: "shielding" },
-  shielded: { transparent: "transparent", shielded: "shielded" },
-} as const;
 const answers = [
   ["public", "Anyone can read the amount directly."],
   ["hidden", "The blockchain doesn’t show enough to tell."],

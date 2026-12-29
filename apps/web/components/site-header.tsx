@@ -1,16 +1,8 @@
 "use client";
 
-import {
-  ArrowLeft,
-  ArrowRightLeft,
-  ArrowUpRight,
-  ListChecks,
-  Menu,
-  ScanLine,
-  Wallet,
-  X,
-} from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Menu, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { tools } from "@/lib/tools";
 import { Brand } from "./brand";
 import { Button } from "./ui/button";
 import {
@@ -22,32 +14,6 @@ import {
   NavigationMenuTrigger,
 } from "./ui/navigation-menu";
 
-const tools = [
-  {
-    page: "inspector",
-    title: "Address inspector",
-    icon: ScanLine,
-    description: "See payment options by address",
-  },
-  {
-    page: "wallet",
-    title: "Wallet analysis",
-    icon: Wallet,
-    description: "Review where your ZEC is held",
-  },
-  {
-    page: "readiness",
-    title: "Wallet readiness",
-    icon: ListChecks,
-    description: "Check sync and wallet support",
-  },
-  {
-    page: "migration",
-    title: "Migration simulator",
-    icon: ArrowRightLeft,
-    description: "See what a transfer reveals",
-  },
-] as const;
 const pages = [
   { page: "guide", title: "How it works" },
   { page: "network", title: "Network" },
@@ -142,12 +108,14 @@ export function SiteHeader({
     const tool = "icon" in item;
     const content = tool ? (
       <>
-        <item.icon className="size-5 text-link" strokeWidth={1.7} aria-hidden="true" />
-        <span>
+        <span className="ql-tool-symbol grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-link">
+          <item.icon className="size-5" strokeWidth={1.7} aria-hidden="true" />
+        </span>
+        <span className="min-w-0">
           <span className="block font-semibold">{title}</span>
           <span
             id={`${id}-detail`}
-            className="mt-0.5 block text-[13px] font-normal text-muted-foreground"
+            className="mt-1 block text-sm font-normal text-muted-foreground"
           >
             {item.description}
           </span>
@@ -225,6 +193,7 @@ export function SiteHeader({
         <NavigationMenu
           ref={navigation}
           aria-label="Main"
+          data-mobile={mobile}
           className="ql-navigation"
           activationMode="manual"
           orientation={mobile ? "vertical" : "horizontal"}

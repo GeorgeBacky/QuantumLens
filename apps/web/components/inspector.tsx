@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inspectionExample } from "@/generated/inspection-example";
 import { analyze } from "@/lib/analysis";
 import { choices, endpoints, hasChanges, useSession } from "@/lib/session";
@@ -60,10 +60,10 @@ const reasons = {
 function summary(info: AddressInspection) {
   if (info.limitation) return reasons[info.limitation];
   if (info.options.length > 1)
-    return "This address can receive shielded or transparent payments. Your wallet chooses a payment type it supports. Check its preview before sending.";
+    return "This address accepts shielded or transparent payments. Your wallet chooses the type.";
   if (info.options[0]?.to === "shielded")
-    return "This address only accepts shielded payments. The recipient’s address stays hidden. What else stays private depends on how you pay.";
-  return "This address can only receive transparent payments. Anyone can see the recipient’s address and the amount on the blockchain.";
+    return "Only shielded payments work here. What stays private depends on the funds your wallet uses.";
+  return "This address only accepts transparent payments. The recipient’s address and amount are public.";
 }
 
 const fields = [
@@ -116,10 +116,11 @@ function Comparison({
   from: Endpoint;
   setFrom: (e: Endpoint) => void;
 }) {
+  const firstAvailable = info.options.find((option) => !option.restrictedSources.includes(from));
   return (
     <div className="inspect-comparison">
       <fieldset className="inspect-source">
-        <legend>Sending from</legend>
+        <legend>Simulate sending from</legend>
         <div>
           {choices.map((type) => (
             <label key={type} data-endpoint={type}>
@@ -179,12 +180,13 @@ function Comparison({
           <tfoot>
             <tr>
               <th scope="row">Preview</th>
-              {info.options.map(({ to, restrictedSources }, index) => (
+              {info.options.map(({ to, restrictedSources }) => (
                 <td key={to}>
                   <Button
-                    variant={index === 0 ? "default" : "outline"}
+                    variant={to === firstAvailable?.to ? "default" : "outline"}
                     disabled={restrictedSources.includes(from)}
                     aria-label={`Simulate ${endpoints[to].label.toLowerCase()} payment`}
+                    aria-describedby="inspect-handoff"
                     onClick={() => apply({ from, to })}
                   >
                     Simulate <ArrowRight size={16} />
@@ -197,12 +199,14 @@ function Comparison({
       </div>
       <p className="inspect-takeaway" aria-live="polite">
         {info.options.some((o) => o.restrictedSources.includes(from))
-          ? "No new funds can enter Sapling. Ask for an address with an Orchard receiver."
+          ? "No new funds can enter Sapling. To model existing Sapling funds, select Shielded."
           : from === "shielded"
             ? "Sending from shielded funds keeps your address hidden."
             : from === "pqTransparent"
               ? "PQ means post-quantum. These signatures still leave your sending address public."
               : "Sending from transparent funds makes your address public."}{" "}
+        {info.options.some((option) => option.bySource[from].amount === "hidden") &&
+          "The shielded option hides the amount within one pool."}
         {info.options.some(
           (option) =>
             !option.restrictedSources.includes(from) &&
@@ -276,9 +280,9 @@ function Scope() {
           <div>
             <h3>Local inspection</h3>
             <p>
-              A QR image stays on this device. Choose a PNG or JPEG up to 6 MB with one public
-              address. The check clears the address field on success. Your clipboard may still hold
-              a copy.
+              A QR image stays on this device.{" "}
+              <span id="qr-format">Choose a PNG or JPEG up to 6 MB with one public address.</span>{" "}
+              The check clears the address field on success. Your clipboard may still hold a copy.
             </p>
           </div>
         </div>
@@ -327,7 +331,8 @@ export function Inspector({
   useEffect(() => {
     if (info) jump("comparison");
   }, [info]);
-  useEffect(() => {
+  // Return focus before the error and recovery button become interactive.
+  useLayoutEffect(() => {
     if (error && !busy) address.current?.focus();
   }, [error, busy]);
 
@@ -408,10 +413,7 @@ export function Inspector({
               Address <br />
               <span>inspector.</span>
             </h1>
-            <p>
-              See which payments a Zcash address accepts and what each one reveals on the
-              blockchain.
-            </p>
+            <p>Check which payments a Zcash address accepts and what the blockchain would show.</p>
             <div className="inspect-entry">
               <div className="inspect-label">
                 <label htmlFor="address">Recipient address</label>
@@ -422,6 +424,7 @@ export function Inspector({
                     <input
                       type="file"
                       accept="image/png,image/jpeg"
+                      aria-describedby="qr-format"
                       className="sr-only"
                       disabled={busy}
                       onChange={(event) => {
@@ -472,22 +475,28 @@ export function Inspector({
               )}
               <div id="address-help">Never enter a seed phrase, private key or viewing key.</div>
               <div className="hero-actions">
-                <Button
-                  size="lg"
-                  className="ts-button"
-                  onClick={() => inspect()}
-                  disabled={busy || !input.trim()}
-                >
-                  <ScanLine size={19} />
-                  {busy ? "Inspecting…" : "Inspect address"}
-                </Button>
-                {showResults && (
+                {showResults ? (
+                  <>
+                    <Button size="lg" className="ts-button" onClick={() => jump("comparison")}>
+                      {example ? "Try an example" : "View result"} <ArrowDown size={17} />
+                    </Button>
+                    <span className="text-sm text-muted-foreground">
+                      {example ? "No address needed" : "Address field cleared"}
+                    </span>
+                  </>
+                ) : error && !input ? (
+                  <Button size="lg" className="ts-button" onClick={checkAnother}>
+                    <RotateCcw size={17} /> Start over
+                  </Button>
+                ) : (
                   <Button
-                    variant="link"
-                    className="example-link"
-                    onClick={() => jump("comparison")}
+                    size="lg"
+                    className="ts-button"
+                    onClick={() => inspect()}
+                    disabled={busy || !input.trim()}
                   >
-                    {example ? "Try an example" : "View result"} <ArrowDown size={17} />
+                    <ScanLine size={19} />
+                    {busy ? "Inspecting…" : "Inspect address"}
                   </Button>
                 )}
               </div>
@@ -522,10 +531,6 @@ export function Inspector({
                 </div>
                 <h2 id="result-title">{formats[result.format]}</h2>
                 {!result.limitation && <p id="inspection-summary">{summary(result)}</p>}
-                <Button variant="link" className="pc-link" onClick={checkAnother}>
-                  <RotateCcw size={16} />
-                  Check another
-                </Button>
               </div>
               {result.limitation ? (
                 <div className="inspect-limited">
@@ -542,20 +547,24 @@ export function Inspector({
                   </p>
                 </div>
               ) : (
-                <>
+                <div>
                   <Comparison info={result} from={from} setFrom={setFrom} apply={apply} />
-                  <div className="inspect-handoff">
+                  <div className="inspect-handoff" id="inspect-handoff">
                     <ShieldCheck size={19} />
                     <span>
-                      Only the selected types go to the simulator. It uses{" "}
+                      The simulator gets only the payment types. It uses{" "}
                       {sampleAmount
                         ? `the example amount of ${sampleAmount} ZEC`
                         : "your payment amount, if entered"}
                       . No funds move.
                     </span>
                   </div>
-                </>
+                </div>
               )}
+              <Button variant="link" className="pc-link inspect-retry" onClick={checkAnother}>
+                <RotateCcw size={16} />
+                {example ? "Check your address" : "Check another"}
+              </Button>
             </section>
             {!result.limitation && <OptionDetails info={result} from={from} />}
           </>

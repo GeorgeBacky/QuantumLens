@@ -205,6 +205,84 @@ test("draft separates new choices from the last result and undo restores it", as
   await expect(report.getByText("Previous report")).toHaveCount(0);
 });
 
+test("keyboard users can try one address change, undo it and keep their amount", {
+  tag: "@beta",
+}, async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/simulator/");
+  await expect(amount(page)).toBeEnabled();
+  await context.setOffline(true);
+  const setup = page.getByRole("region", { name: "Payment setup" });
+  const report = page.getByRole("region", { name: "Privacy report" });
+  const recipient = setup.getByRole("combobox", { name: "Send to" });
+  const suggestion = report.getByRole("button", { name: "Try a shielded recipient" });
+  const value = "7.20450003";
+  await amount(page).fill(value);
+  await amount(page).press("Enter");
+  await expect(report).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(suggestion).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(recipient).toBeFocused();
+  await expect(recipient).toHaveAccessibleDescription(/Shielded.*Hidden address/);
+  await expect(report).toHaveAccessibleDescription(/Recipient.*Transparent.*Shielded/);
+  await expect(report).not.toHaveAccessibleDescription(/20450003/);
+  await expect(report.getByRole("status")).toHaveText("Draft");
+  await expect(amount(page)).toHaveValue(value);
+  await amount(page).fill("");
+  await expect(report).toHaveAccessibleDescription(/Amount.*Removed/);
+  await setup.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(setup).toBeFocused();
+  await expect(amount(page)).toHaveValue(value);
+  await expect(recipient).toHaveAccessibleDescription(/Transparent.*Public address/);
+  await suggestion.press("Enter");
+  await expect(recipient).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(amount(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(report).toBeFocused();
+  await expect(report.getByText("Hidden", { exact: true })).toHaveCount(3);
+  await expect(amount(page)).toHaveValue(value);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(page.url()).not.toContain(value);
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(value);
+});
+
+test("320px keeps visibility hints, long amounts and suggested edits in reach", {
+  tag: "@beta",
+}, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/simulator/");
+  await expect(amount(page)).toBeEnabled();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  const setup = page.getByRole("region", { name: "Payment setup" });
+  const report = page.getByRole("region", { name: "Privacy report" });
+  await expect(page.getByRole("button", { name: "Local only" })).toBeInViewport();
+  await expect(setup.getByText("Hidden address")).toBeVisible();
+  await expect(setup.getByText("Public address")).toBeVisible();
+  await choose(page, "Send from", "PQ transparent");
+  await choose(page, "Send to", "PQ transparent");
+  await amount(page).fill("20999999.99999999");
+  await run(page);
+  await expect(report.getByText("Fully public")).toBeInViewport();
+  await report.getByRole("button", { name: "Try a shielded recipient" }).click();
+  const recipient = setup.getByRole("combobox", { name: "Send to" });
+  await expect(recipient).toBeFocused();
+  await expect(recipient).toBeInViewport({ ratio: 1 });
+  await expect(setup.getByRole("button", { name: "Simulate transaction" })).toBeInViewport();
+  await expect(amount(page)).toHaveValue("20999999.99999999");
+  expect(await amount(page).evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await run(page);
+  await expect(report.getByText("Inferable", { exact: true })).toBeInViewport();
+  await expect(report).toHaveAccessibleDescription(/work out the amount from the public total/);
+  await report.getByRole("button", { name: "Try a shielded sender" }).click();
+  await expect(setup.getByRole("combobox", { name: "Send from" })).toBeFocused();
+  await expect(amount(page)).toHaveValue("20999999.99999999");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test("mobile menu, report context and editing work together", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -233,9 +311,9 @@ test("mobile menu, report context and editing work together", async ({ page }) =
   await expect(amount(page)).toHaveValue("2.50");
 });
 
-test("switches between fixed examples in one tab and discards obsolete details", async ({
-  page,
-}) => {
+test("switches between fixed examples in one tab and discards obsolete details", {
+  tag: "@beta",
+}, async ({ page }) => {
   await page.goto("/simulator/#shielding-example");
   await expect(page.getByText("Inferable", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Expand transaction flow" }).click();
@@ -243,6 +321,12 @@ test("switches between fixed examples in one tab and discards obsolete details",
   await page.goto("/simulator/#shielded-example");
   await expect(page.getByText("Shielded payment", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
+  await page.goto("/simulator/#public-example");
+  await expect(page.getByText("Fully public", { exact: true })).toBeVisible();
+  await amount(page).fill("3.000001");
+  await page.goto("/simulator/#shielding-example?amount=5");
+  await expect(amount(page)).toHaveValue("3.000001");
+  await expect(page.getByRole("combobox", { name: "Send to" })).toHaveText(/Transparent/);
   await page.goto("/simulator/#inspector");
   await expect(page).toHaveURL(/\/inspector\/$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -87,7 +87,7 @@ function AmountInput({
   const id = `migration-${field}`;
   const hint = invalid ? "migration-error" : field === "amount" ? "migration-cost" : undefined;
   return (
-    <div data-long={value.length > 8}>
+    <div data-long={value.length > 6}>
       <label htmlFor={id}>{labels[field]}</label>
       <div className="migration-input">
         <Input
@@ -148,7 +148,7 @@ function Comparison({ result }: { result: Simulation }) {
       </table>
       <dl>
         <div>
-          <dt>Leaving {pools[source]}</dt>
+          <dt>Would leave {pools[source]}</dt>
           <dd>{amount} ZEC</dd>
         </div>
         <div>
@@ -158,15 +158,20 @@ function Comparison({ result }: { result: Simulation }) {
           </dd>
         </div>
         <div className="migration-credit">
-          <dt>Added to Ironwood</dt>
+          <dt>Would reach Ironwood</dt>
           <dd>
             <span data-testid="migration-credit">{credited}</span> ZEC
           </dd>
         </div>
       </dl>
-      <Button variant="link" className="home-text-link" onClick={() => go("migration-editor")}>
-        Edit example <ArrowUp size={16} />
-      </Button>
+      <div className="migration-next flex flex-wrap items-center justify-between gap-x-3">
+        <Button variant="link" onClick={() => go("migration-visibility")}>
+          <Eye size={17} /> See privacy details
+        </Button>
+        <Button variant="link" onClick={() => go("migration-editor")}>
+          Edit example <ArrowUp size={16} />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -200,8 +205,8 @@ function Visibility({ result }: { result?: Simulation }) {
           </dl>
         )}
         <p id="migration-impact">
-          The blockchain shows the fee and the change in each pool’s total. For this single
-          transfer, anyone could work out how much entered Ironwood.
+          The blockchain shows the fee and the change in each pool’s total. In a single move like
+          this, anyone could work out how much reached Ironwood. That’s what “inferable” means.
         </p>
         <p>
           The blockchain doesn’t list either address or the wallet’s balances. Timing and other
@@ -213,6 +218,13 @@ function Visibility({ result }: { result?: Simulation }) {
             infer the starting balance of {result.before.source} ZEC.
           </p>
         )}
+        <Button
+          className="pc-link"
+          variant="link"
+          onClick={() => go(result ? "migration-result-title" : "migration-editor")}
+        >
+          <ArrowUp size={16} /> {result ? "Review balances" : "Edit example"}
+        </Button>
       </div>
     </section>
   );
@@ -320,8 +332,8 @@ export function Migration({
               <span>simulator.</span>
             </h1>
             <p>
-              Model a move from Sapling or Orchard to Ironwood and see what arrives after the fee.
-              No wallet connects and no ZEC moves.
+              Preview a move from Sapling or Orchard to Ironwood within one wallet. See what would
+              arrive after the fee. No wallet connects and no ZEC moves.
             </p>
             <div className="hero-actions">
               <Button size="lg" className="ts-button" onClick={() => go("migration-editor")}>
@@ -344,27 +356,18 @@ export function Migration({
             id="migration-editor"
             tabIndex={-1}
             aria-labelledby="migration-editor-title"
+            aria-describedby="migration-editor-hint"
             autoComplete="off"
             onSubmit={(event) => {
               event.preventDefault();
               if (!busy) run(scenario, true);
             }}
           >
-            <div className="migration-form-heading">
-              <h2 id="migration-editor-title">Example wallet</h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={starting}
-                onClick={() => {
-                  setScenario(example);
-                  run(example, false);
-                }}
-              >
-                <RotateCcw size={15} /> Reset example
-              </Button>
-            </div>
-            <p>Use fictional amounts. This page doesn’t save them.</p>
+            <h2 id="migration-editor-title">Example wallet</h2>
+            <p id="migration-editor-hint">
+              Try different balances in two shielded pools. Use fictional amounts only. This page
+              won’t save them.
+            </p>
             <fieldset className="migration-fields" disabled={starting}>
               <div>
                 <label htmlFor="migration-source">Source pool</label>
@@ -395,7 +398,9 @@ export function Migration({
               {amountField("ironwoodBalance")}
               {amountField("amount")}
               <div>
-                <label htmlFor="migration-actions">Logical actions</label>
+                <label htmlFor="migration-actions">
+                  Fee setting <span className="sr-only">(Logical actions)</span>
+                </label>
                 <div className="migration-input">
                   <NativeSelect
                     id="migration-actions"
@@ -413,7 +418,7 @@ export function Migration({
                   >
                     {[4, 6, 8].map((n) => (
                       <option key={n} value={n}>
-                        {n}
+                        {n} actions
                       </option>
                     ))}
                   </NativeSelect>
@@ -421,7 +426,10 @@ export function Migration({
                 </div>
               </div>
             </fieldset>
-            <p id="migration-cost">The amount includes the fee. More actions mean a higher fee.</p>
+            <p id="migration-cost">
+              The amount includes the fee. Each action is a unit of work that costs 0.00001 ZEC in
+              this example.
+            </p>
             {error && (
               <p id="migration-error" role="alert" tabIndex={-1}>
                 {error.message}
@@ -429,6 +437,18 @@ export function Migration({
             )}
             <Button type="submit" size="lg" className="ts-button" disabled={busy}>
               Simulate migration <ArrowRight size={17} />
+            </Button>
+            <Button
+              className="migration-reset"
+              variant="ghost"
+              size="sm"
+              disabled={starting}
+              onClick={() => {
+                setScenario(example);
+                run(example, false);
+              }}
+            >
+              <RotateCcw size={15} /> Reset example
             </Button>
           </form>
           <section
@@ -446,11 +466,13 @@ export function Migration({
             </h2>
             {result ? (
               <Comparison result={result} />
+            ) : error ? (
+              <p>Balances and fees are unavailable until the example runs successfully.</p>
             ) : (
               <p role="status">
                 {busy
                   ? "Calculating locally…"
-                  : "Simulate the migration to see both balances and the example fee."}
+                  : "The example has changed. Select “Simulate migration” to update the balances and fee."}
               </p>
             )}
           </section>
@@ -466,9 +488,10 @@ export function Migration({
           <div>
             <h3>One wallet, two shielded pools</h3>
             <p>
-              The example moves ZEC between pools in the same wallet on Zcash mainnet after NU8. Any
-              change stays in the source pool. For Orchard, the model assumes change returns to the
-              same receiver. It can’t verify that.
+              A shielded pool is a part of Zcash where addresses stay private. This example models a
+              move between two pools in the same wallet on Zcash mainnet after NU8. Any change stays
+              in the source pool. For Orchard, the model assumes change returns to the same
+              receiver. It can’t verify that.
             </p>
             <h3>How the example fee works</h3>
             <p>

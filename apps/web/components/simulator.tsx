@@ -1,4 +1,5 @@
 "use client";
+import type { PrivacyReport } from "@quantumlens/core";
 import { ArrowDown, BookOpen, Fingerprint, LockKeyhole, Moon, Sun } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
@@ -10,7 +11,7 @@ import { PrivacyCenter } from "@/components/privacy-center";
 import { Compare } from "@/components/proposal";
 import { Report } from "@/components/report";
 import { Resources } from "@/components/resources";
-import { type PreviewRoute, Setup } from "@/components/setup";
+import { type Preview, type PreviewRoute, Setup } from "@/components/setup";
 import { SiteHeader } from "@/components/site-header";
 import { ToolNavigation } from "@/components/tool-header";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,11 @@ const tools = [
 ] as const;
 type Tool = (typeof tools)[number];
 type Page = "simulator" | Tool;
+const presets = new Map<string, PrivacyReport>([
+  ["#shielding-example", examples.shielding],
+  ["#shielded-example", examples.shielded],
+  ["#public-example", examples.publicPayment],
+]);
 const titles = {
   simulator: "QuantumLens | Zcash Transaction Privacy Simulator",
   inspector: "Address inspector | QuantumLens",
@@ -64,9 +70,8 @@ export default function Simulator({
     function openExample(event?: HashChangeEvent) {
       // Only a new preset changes a draft. Returning from a tool keeps the current payment.
       if (event && new URL(event.oldURL).pathname !== "/simulator/") return;
-      const { hash } = window.location;
-      if (hash !== "#shielding-example" && hash !== "#shielded-example") return;
-      const example = hash === "#shielding-example" ? examples.shielding : examples.shielded;
+      const example = presets.get(window.location.hash);
+      if (!example) return;
       useSession.getState().commit(example, true);
       setNotice("");
       setSession((n) => n + 1);
@@ -76,7 +81,7 @@ export default function Simulator({
     return () => window.removeEventListener("hashchange", openExample);
   }, [standalone]);
   const { edit, reset, report: payment, draft, isExample } = useSession();
-  const preview = useRef<(route: PreviewRoute) => void>(null);
+  const preview = useRef<Preview>(null);
   const changed = useSession(hasChanges);
   const setup = useRef<HTMLElement>(null);
   function reveal(target: HTMLElement | null) {
@@ -88,11 +93,11 @@ export default function Simulator({
     });
     target?.focus({ preventScroll: true });
   }
-  function undo() {
+  function undo(target: typeof setup) {
     edit(draftFrom(payment));
     setSession((n) => n + 1);
     setNotice("Changes undone");
-    requestAnimationFrame(() => report.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => target.current?.focus());
   }
   function clear() {
     reset();
@@ -188,7 +193,7 @@ export default function Simulator({
       const route = pending.current;
       pending.current = null;
       setup.current?.scrollIntoView({ block: "start", behavior: "instant" });
-      preview.current?.(route);
+      preview.current?.simulate(route);
       return;
     }
     const frame = requestAnimationFrame(() => {
@@ -333,6 +338,7 @@ export default function Simulator({
               aria-label="Local only"
             >
               <i />
+              <LockKeyhole className="compact-privacy" size={17} />
               <span>Local only</span>
             </button>
             <Button
@@ -353,7 +359,9 @@ export default function Simulator({
             <h1 className="ts-title" id="simulator-title" tabIndex={-1}>
               Transaction <span>privacy simulator.</span>
             </h1>
-            <p>See what anyone could learn about your Zcash payment from the blockchain.</p>
+            <p>
+              Change the address types to see what the Zcash blockchain reveals about a payment.
+            </p>
           </div>
           <Flow
             key={session}
@@ -376,9 +384,16 @@ export default function Simulator({
             inspect={() => openPage("inspector", "setup-inspector")}
             key={session}
             reset={clear}
+            undo={() => undo(setup)}
             onResult={result}
           />
-          <Report ref={report} notice={notice} onUndo={undo} onEdit={() => reveal(setup.current)} />
+          <Report
+            ref={report}
+            notice={notice}
+            onUndo={() => undo(report)}
+            onEdit={() => reveal(setup.current)}
+            onTry={(field, type) => preview.current?.change(field, type)}
+          />
         </div>
         <Compare
           key={`${session}-${draft.from}-${draft.to}-${payment.from}-${payment.to}`}

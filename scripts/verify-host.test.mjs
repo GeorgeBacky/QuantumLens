@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +24,24 @@ const paths = [
 const script = "/_next/static/chunks/sample.js";
 const offline = "/QuantumLens.html";
 const sums = "/SHA256SUMS.txt";
+const summary = "/network/summary.json";
+const style = "/_next/static/chunks/sample.css";
+const font = "/_next/static/media/sample.woff2";
+const manifest = "/_next/static/build-id/_buildManifest.js";
+const data = "/guide/__next.guide/__PAGE__.txt";
 const digest = (body, encoding) => createHash("sha256").update(body).digest(encoding);
+const assets = {
+  [script]: "void 1;",
+  [style]: "body { color: black }",
+  [font]: Buffer.from([0, 0xff, 0x80]),
+  [manifest]: "void 2;",
+  [data]: "route data",
+  "/icon.svg": "<svg/>",
+  "/zcash.webp": Buffer.from([0, 1, 2]),
+  "/jsqr-license.txt": "license",
+  "/404.html": documentFor("/404.html"),
+  "/_not-found/": documentFor("/_not-found/"),
+};
 
 function documentFor(route) {
   const inline = "void 0;";
@@ -45,7 +62,9 @@ async function fixture(t) {
     await writeFile(path, body);
   }
   for (const route of paths) await save(route, documentFor(route));
-  await save(script, "void 1;");
+  for (const [route, body] of Object.entries(assets)) await save(route, body);
+  await save("/_headers", "deployment rules");
+  await save("/network/summary.json.123.tmp", "incomplete publication");
   await save(offline, documentFor(offline));
   await save(sums, `${digest(documentFor(offline), "hex")}  QuantumLens.html\n`);
   const server = await createPreviewServer({ directory });
@@ -54,7 +73,19 @@ async function fixture(t) {
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}/`;
   const verify = (request) => verifyHost(base, { directory, request });
-  return { base, server, directory, verify, save };
+  const withChange = (target, change) =>
+    verify(async (url, init) => {
+      const actual = await fetch(url, init);
+      if (new URL(url).pathname !== target) return actual;
+      const headers = new Headers(actual.headers);
+      if (change.header) {
+        if (change.value) headers.set(change.header, change.value);
+        else headers.delete(change.header);
+      }
+      if (change.body !== undefined) await actual.body.cancel();
+      return new Response(change.body ?? actual.body, { headers, status: change.status ?? 200 });
+    });
+  return { base, server, directory, verify, save, withChange };
 }
 
 test("the loopback preview serves the canonical export without credentials or live data", async (t) => {
@@ -63,17 +94,39 @@ test("the loopback preview serves the canonical export without credentials or li
   server.on("request", (req) =>
     seen.push([req.method, req.url, req.headers.cookie, req.headers.referer]),
   );
-  const expected = [...paths, script, offline, sums].sort();
+  const expected = [...paths, offline, sums, ...Object.keys(assets).sort()];
   assert.equal(await verify(), expected.length);
   assert.deepEqual(
-    seen.sort((a, b) => (a[1] < b[1] ? -1 : 1)),
+    seen,
     expected.map((path) => ["GET", path, undefined, undefined]),
   );
-  const summary = await fetch(new URL("/network/summary.json", base));
-  assert.equal(summary.status, 503);
-  assert.equal(summary.headers.get("referrer-policy"), "no-referrer");
-  assert.equal(summary.headers.get("x-frame-options"), "DENY");
-  assert.equal(await summary.json(), null);
+  const response = await fetch(new URL(summary, base));
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.equal(await response.json(), null);
+});
+
+test("unexpected local names, asset types and links stop verification before any requests", async (t) => {
+  const { directory, save, verify } = await fixture(t);
+  let calls = 0;
+  const check = () => verify(() => calls++);
+  for (const path of ["/.private-example.css", "/private-example%23.css", "/other.bin"]) {
+    await save(path, "unexpected");
+    await assert.rejects(check(), /local export/i);
+    await rm(join(directory, path));
+  }
+  await symlink(join(directory, "guide"), join(directory, "linked"), "junction");
+  await assert.rejects(check(), /local export/i);
+  assert.equal(calls, 0);
+});
+
+test("discovering extra files cannot replace a required page or script chunk", async (t) => {
+  const { directory, verify } = await fixture(t);
+  await rm(join(directory, "index.html"));
+  await assert.rejects(verify(), /missing local build file/i);
+  await rm(join(directory, script));
+  await assert.rejects(verify(), /missing local JavaScript assets/i);
 });
 
 test("unsafe preview targets are rejected without fetching or logging the address", async () => {
@@ -132,7 +185,7 @@ test("the checker never follows a redirect or echoes a transport error", async (
 });
 
 test("the checker fails closed on redirection, host rewrites and missing privacy protections", async (t) => {
-  const { verify } = await fixture(t);
+  const { withChange } = await fixture(t);
   for (const [target, change, reason] of [
     ["/", { status: 404 }, /status/i],
     ["/", { header: "Set-Cookie", value: "private-example" }, /cookie/i],
@@ -150,27 +203,68 @@ test("the checker fails closed on redirection, host rewrites and missing privacy
       /bytes/i,
     ],
     [script, { body: "void 2;" }, /bytes/i],
+    [script, { header: "Cache-Control" }, /no-store/i],
+    [style, { body: "body { color: red }" }, /bytes/i],
+    [style, { header: "Content-Type", value: "text/html" }, /content-type/i],
+    [style, { header: "Referrer-Policy" }, /referrer/i],
+    [font, { body: Buffer.from([0, 0xff, 0x81]) }, /bytes/i],
+    [font, { header: "Content-Type", value: "text/plain" }, /content-type/i],
+    [font, { header: "Cross-Origin-Resource-Policy" }, /same-origin/i],
+    [manifest, { body: "void 3;" }, /bytes/i],
+    [data, { body: "route" }, /bytes/i],
+    ["/icon.svg", { status: 404 }, /status/i],
+    ["/icon.svg", { header: "Set-Cookie", value: "private-example" }, /cookie/i],
+    ["/zcash.webp", { body: Buffer.from([0, 1, 2, 3]) }, /bytes/i],
+    ["/404.html", { header: "X-Frame-Options" }, /frame/i],
     [offline, { body: documentFor(offline).slice(1) }, /bytes/i],
     [sums, { body: "private-example" }, /bytes/i],
   ]) {
-    await assert.rejects(
-      verify(async (url, init) => {
-        const actual = await fetch(url, init);
-        if (new URL(url).pathname !== target) return actual;
-        const headers = new Headers(actual.headers);
-        if (change.header) {
-          if (change.value) headers.set(change.header, change.value);
-          else headers.delete(change.header);
-        }
-        if (change.body) await actual.body.cancel();
-        return new Response(change.body ?? actual.body, { headers, status: change.status ?? 200 });
-      }),
-      (error) => {
-        assert.match(error.message, reason);
-        assert.doesNotMatch(error.message, /private-example/);
-        return true;
-      },
-    );
+    await assert.rejects(withChange(target, change), (error) => {
+      assert.match(error.message, reason);
+      assert.doesNotMatch(error.message, /private-example/);
+      return true;
+    });
+  }
+});
+
+test("a published summary may change but must match the dashboard schema and headers", async (t) => {
+  const { save, withChange } = await fixture(t);
+  const snapshot = {
+    observedAt: Date.now(),
+    delayed: false,
+    height: 3725000,
+    transactions24h: null,
+    blocks24h: null,
+    pending: null,
+    total: 17000000,
+    shielded: 4000000,
+    pools: { ironwood: 3500000, sapling: 230000, orchard: 260000, sprout: 10000 },
+    deltas: { ironwood: null, sapling: null, orchard: null, sprout: null, shielded: null },
+    days: [],
+    blocks: [],
+  };
+  await save(summary, JSON.stringify(snapshot));
+  const updated = JSON.stringify({ ...snapshot, height: snapshot.height + 1 });
+  assert.equal(
+    await withChange(summary, { body: updated }),
+    paths.length + Object.keys(assets).length + 2,
+  );
+  for (const [change, reason] of [
+    [{ status: 503 }, /status/i],
+    [{ header: "Content-Type", value: "text/plain" }, /content-type/i],
+    [{ header: "Cache-Control", value: "public" }, /no-store/i],
+    [{ body: "private-example" }, /invalid network summary/i],
+    [
+      { body: JSON.stringify({ ...snapshot, address: "private-example" }) },
+      /invalid network summary/i,
+    ],
+    [{ body: " ".repeat(65536) + updated }, /too large/i],
+  ]) {
+    await assert.rejects(withChange(summary, change), (error) => {
+      assert.match(error.message, reason);
+      assert.doesNotMatch(error.message, /private-example/);
+      return true;
+    });
   }
 });
 
@@ -179,8 +273,10 @@ test("matching local and hosted bytes still require isolation, inline hashes and
   for (const [path, from, to] of [
     ["/", "connect-src 'none'", "connect-src 'self'"],
     ["/network/", "connect-src 'self'", "connect-src *"],
+    ["/_not-found/", "connect-src 'none'", "connect-src 'self'"],
     [offline, "connect-src 'none'", "connect-src 'self'"],
     ["/", "void 0;", "void 2;"],
+    ["/", script, manifest],
     ["/", script, "https://private-example.invalid/app.js"],
   ]) {
     await save(path, documentFor(path).replace(from, to));

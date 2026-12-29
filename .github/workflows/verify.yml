@@ -53,12 +53,14 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm verify
       - run: pnpm test:cross
+      - run: pnpm test:ux
       - run: pnpm demo:wallet
       - run: pnpm demo:pools
       - run: pnpm demo:migration
       - run: pnpm demo:preview
       - run: pnpm release:prepare
       - run: pnpm release:check
+      - run: pnpm stage:site
       - name: Verify the archive outside the workspace
         run: |
           cd "$RUNNER_TEMP"

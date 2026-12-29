@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSnapshot } from "../lib/network.ts";
+import { collectSite, StageError } from "./deployment.mjs";
 
 const output = fileURLToPath(new URL("../out/", import.meta.url));
 const pages = [
@@ -16,9 +18,20 @@ const pages = [
   "/developers/",
   "/network/",
 ];
-const chunks = "/_next/static/chunks/";
 const offline = "/QuantumLens.html";
 const checksum = "/SHA256SUMS.txt";
+const summary = "/network/summary.json";
+const types = {
+  ".css": ["text/css"],
+  ".html": ["text/html"],
+  ".ico": ["image/x-icon", "image/vnd.microsoft.icon"],
+  ".js": ["text/javascript", "application/javascript"],
+  ".png": ["image/png"],
+  ".svg": ["image/svg+xml"],
+  ".txt": ["text/plain"],
+  ".webp": ["image/webp"],
+  ".woff2": ["font/woff2"],
+};
 const digest = (body, encoding) => createHash("sha256").update(body).digest(encoding);
 
 function origin(value) {
@@ -40,6 +53,49 @@ class CheckError extends Error {}
 
 function requireCheck(ok, reason) {
   if (!ok) throw new CheckError(reason);
+}
+
+// Derive URLs only from regular files in the local build. Never follow links or
+// interpret deployment rules, encoded path segments, or a collector's temporary file.
+async function localInventory(directory) {
+  const paths = [];
+  async function visit(parent) {
+    const entries = await readdir(join(directory, parent), { withFileTypes: true }).catch(() => {
+      throw new Error("Cannot read local export. Run pnpm build first.");
+    });
+    for (const entry of entries) {
+      const path = `${parent}/${entry.name}`;
+      requireCheck(/^[\w~-][\w~.-]*$/.test(entry.name), "Unexpected local export name");
+      if (entry.isDirectory()) {
+        await visit(path);
+        continue;
+      }
+      requireCheck(entry.isFile(), "Unexpected local export entry");
+      if (path === "/_headers" || /^\/network\/summary\.json\.\d+\.tmp$/.test(path)) continue;
+      requireCheck(path === summary || types[extname(path)], "Unsupported local export file type");
+      paths.push(path.replace(/\/index\.html$/, "/"));
+    }
+  }
+  await visit("");
+  // Keep the required pages and checksum checks even if the build is incomplete.
+  return new Set([...pages, offline, checksum, ...paths.sort()]);
+}
+
+// Only known deployment paths may leave this machine. Freeze the reviewed list
+// and its bytes together so a later directory change cannot add a request.
+async function reviewedExport(directory) {
+  try {
+    const { files, data } = await collectSite(directory);
+    const paths = new Set([...pages, offline, checksum]);
+    for (const name of files.keys()) {
+      if (name !== "_headers") paths.add(`/${name}`.replace(/\/index\.html$/, "/"));
+    }
+    if (data) paths.add(summary);
+    return { paths, files };
+  } catch (error) {
+    if (error instanceof StageError) throw error;
+    throw new Error("Cannot verify the local deployment inventory.");
+  }
 }
 
 function directives(raw) {
@@ -90,19 +146,13 @@ function checkHeaders(path, headers) {
     "expected same-origin resource policy",
   );
   const type = headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (path.endsWith(".js")) {
-    requireCheck(
-      type === "text/javascript" || type === "application/javascript",
-      "wrong script Content-Type",
-    );
-    return;
-  }
-  requireCheck(type === (path === checksum ? "text/plain" : "text/html"), "wrong Content-Type");
+  const allowed =
+    path === summary ? ["application/json"] : types[path.endsWith("/") ? ".html" : extname(path)];
+  requireCheck(allowed.includes(type), "wrong Content-Type");
   requireCheck(
-    headers.get("cache-control")?.split(/,\s*/).includes("no-store"),
+    headers.get("cache-control")?.toLowerCase().split(/,\s*/).includes("no-store"),
     "expected no-store",
   );
-  if (path === checksum) return;
   const policy = directives(headers.get("content-security-policy") ?? "");
   requireCheck(
     policy.get("frame-ancestors") === "'none'",
@@ -119,8 +169,25 @@ function checkHeaders(path, headers) {
   );
 }
 
+// A publisher can replace this document independently of the static build.
+async function checkSummary(body) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    requireCheck(size <= 64 * 1024, "network summary too large");
+    chunks.push(chunk);
+  }
+  try {
+    readSnapshot(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  } catch {
+    throw new CheckError("invalid network summary");
+  }
+}
+
 async function compareResponse(request, url, path, expected) {
   const response = await request(url, {
+    cache: "no-store",
     credentials: "omit",
     referrerPolicy: "no-referrer",
     redirect: "error",
@@ -129,6 +196,11 @@ async function compareResponse(request, url, path, expected) {
   try {
     requireCheck(response.status === 200, "unexpected HTTP status");
     checkHeaders(path, response.headers);
+    requireCheck(response.body, "missing response body");
+    if (path === summary) {
+      await checkSummary(response.body);
+      return;
+    }
     let offset = 0;
     for await (const chunk of response.body) {
       const next = offset + chunk.byteLength;
@@ -144,43 +216,51 @@ async function compareResponse(request, url, path, expected) {
   }
 }
 
-/** Check one owner-supplied preview against an independently trusted local export. */
+/** Return the static file count. Check the summary separately if the export includes it. */
 export async function verifyHost(
   base = "http://127.0.0.1:3000/",
   { directory = output, request = fetch } = {},
 ) {
   const host = origin(base);
-  const names = await readdir(join(directory, chunks)).catch(() => []);
+  const reviewed = host.startsWith("https:") ? await reviewedExport(directory) : null;
+  const files = reviewed?.paths ?? (await localInventory(directory));
   const scripts = new Set(
-    names.filter((name) => /^[\w.-]+\.js$/.test(name)).map((name) => chunks + name),
+    [...files].filter((path) => /^\/_next\/static\/chunks\/[\w.-]+\.js$/.test(path)),
   );
   if (!scripts.size) throw new Error("Missing local JavaScript assets. Run pnpm build first.");
-  const files = [...pages, offline, checksum, ...scripts];
   let expectedSum;
+  let count = 0;
   for (const path of files) {
-    const target = join(directory, path.endsWith("/") ? `${path}index.html` : path);
-    const bytes = await readFile(target).catch(() => null);
-    if (!bytes) throw new Error(`Missing local build file for ${path}`);
     try {
-      if (path.endsWith("/") || path === offline) checkDocument(path, bytes, scripts);
+      if (path === summary) {
+        await compareResponse(request, host + path, path);
+        continue;
+      }
+      const target = (path.endsWith("/") ? `${path}index.html` : path).slice(1);
+      const bytes = reviewed
+        ? reviewed.files.get(target)
+        : await readFile(join(directory, target)).catch(() => null);
+      requireCheck(bytes, "missing local build file");
+      if (path.endsWith("/") || path.endsWith(".html")) checkDocument(path, bytes, scripts);
       if (path === offline) expectedSum = `${digest(bytes, "hex")}  QuantumLens.html\n`;
       if (path === checksum)
         requireCheck(bytes.toString("utf8") === expectedSum, "offline checksum mismatch");
       await compareResponse(request, host + path, path, bytes);
+      count++;
     } catch (error) {
       // Transport errors can contain private hostnames, redirect locations or response text.
       const reason = error instanceof CheckError ? error.message : "request failed or redirected";
       throw new Error(`${path} failed verification (${reason})`);
     }
   }
-  return files.length;
+  return count;
 }
 
 if (import.meta.main) {
   try {
     if (process.argv.length > 3) throw new Error("Provide one preview origin.");
     const count = await verifyHost(process.argv[2]);
-    console.log(`Verified ${count} preview files and privacy headers.`);
+    console.log(`Verified ${count} static preview files and privacy headers.`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

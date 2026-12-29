@@ -19,6 +19,7 @@ import { HeroArt } from "@/components/home/hero-art";
 import { SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { examples } from "@/generated/examples";
+import { tools } from "@/lib/tools";
 import "./landing.css";
 
 export const metadata = {
@@ -105,8 +106,8 @@ export default function Home() {
               <span>you reveal.</span>
             </h1>
             <p>
-              Preview a Zcash payment and see which addresses and amounts would be public before you
-              send it.
+              See which addresses and amounts a Zcash payment would reveal. Try it without
+              connecting a wallet.
             </p>
             <div className="hero-actions">
               <Launch />
@@ -146,8 +147,8 @@ export default function Home() {
           <div>
             <EyeOff />
             <div>
-              <h2>No tracking</h2>
-              <p>No analytics or saved history.</p>
+              <h2>No analytics</h2>
+              <p>We don’t track how you use the tools.</p>
             </div>
           </div>
         </section>
@@ -176,21 +177,43 @@ export default function Home() {
             aria-labelledby="address-title"
             id="addresses"
           >
-            <AddressSample />
             <div className="home-copy">
-              <h2 id="address-title">One address can give you a choice.</h2>
+              <h2 id="address-title">What else can I check?</h2>
               <p>
-                A Zcash Unified Address can accept both transparent and shielded payments. Check
-                what each option reveals, then see which one your wallet selects.
+                A single Zcash address can offer several ways to pay. Start with the address, then
+                check which option your wallet selects.
               </p>
-              <a href="/inspector/" className="home-text-link">
-                Open address inspector <ArrowUpRight size={18} />
-              </a>
-              <small>Only use a public address. Never enter private keys.</small>
-              <a href="/readiness/" className="home-text-link">
-                Check wallet readiness <ArrowUpRight size={18} />
-              </a>
+              <AddressSample />
             </div>
+            <nav aria-label="More privacy checks" className="home-tasks">
+              {tools.map(({ page, icon: Icon, task, description }) => (
+                <a
+                  key={page}
+                  className="group flex items-center gap-4"
+                  href={`/${page}/`}
+                  aria-labelledby={`task-${page}`}
+                  aria-describedby={`note-${page}`}
+                >
+                  <Icon className="text-link" size={23} strokeWidth={1.6} aria-hidden="true" />
+                  <span className="grow">
+                    <span id={`task-${page}`} className="block font-medium group-hover:text-link">
+                      {task}
+                    </span>
+                    <span id={`note-${page}`} className="mt-1 block text-muted-foreground">
+                      {description}.
+                    </span>
+                  </span>
+                  <ArrowUpRight
+                    className="text-muted-foreground group-hover:text-link"
+                    size={18}
+                    aria-hidden="true"
+                  />
+                </a>
+              ))}
+              <p className="mt-5 text-sm text-muted-foreground">
+                Only use public addresses. Never enter private keys or seed phrases.
+              </p>
+            </nav>
           </section>
         </div>
 

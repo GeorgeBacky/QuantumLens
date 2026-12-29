@@ -30,6 +30,13 @@
 .ql-toggle {
   display: none;
 }
+/* Keep the focused control visible until React transfers focus at a breakpoint. */
+.ql-navigation[data-mobile="true"] .ql-toggle {
+  display: inline-flex;
+}
+.ql-navigation[data-mobile="true"] .ql-destinations[data-expanded="false"] {
+  display: none;
+}
 .ql-list {
   gap: clamp(2px, calc(3vw - 30px), 20px);
 }
@@ -58,17 +65,20 @@
   border-radius: 2px;
 }
 .ql-popover {
-  width: 566px;
+  width: min(660px, 65vw);
   left: -12px;
   max-height: calc(100dvh - var(--nav-h) - 16px);
   overflow: auto;
   box-shadow: 0 16px 46px #0003, 0 3px 8px #0001;
 }
 .ql-tool {
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.4;
   letter-spacing: -.012em;
-  min-height: 72px;
+  min-height: 84px;
+}
+.ql-tool:is(:hover, :focus-visible, [aria-current="page"]) .ql-tool-symbol {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
 }
 .ql-tool[aria-current="page"] {
   color: var(--accent);
@@ -143,7 +153,7 @@
     margin-right: -9px;
   }
   .ql-header > .ql-sections,
-  .ql-destinations:not([data-expanded="true"]) {
+  .ql-navigation:not([data-mobile="false"]) .ql-destinations:not([data-expanded="true"]) {
     display: none;
   }
   .ql-destinations {
@@ -186,7 +196,7 @@
     gap: 0;
   }
   .ql-tool {
-    min-height: 62px;
+    min-height: 72px;
     padding: 8px 10px;
   }
   .ql-primary,
@@ -253,6 +263,10 @@
   }
   .ql-destinations {
     padding: 9px;
+  }
+  .ql-tool .ql-tool-symbol {
+    width: 30px;
+    height: 34px;
   }
 }
 @media (forced-colors: active) {

@@ -76,8 +76,14 @@
 .lab-code{display:grid;grid-template-columns:inherit;grid-column:1/-1;border-top:1px solid var(--line);background:var(--field)}
 .lab-code>div:first-child{border-right:1px solid var(--line)}
 .lab-code h3{font-size:18px;color:var(--accent)}
-.resource-check .lab-form label{margin-bottom:14px}
-.resource-check select{width:43%;flex:none}
+.resource-check{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.resource-check .check-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(145px,35%);align-items:center;gap:12px;padding-block:16px;border-bottom:1px solid var(--line)}
+.resource-check .check-item label{display:block;margin:0;font-size:16px;font-weight:550}
+.resource-check .check-item small{margin-top:4px;line-height:1.4}
+.resource-check select{width:100%;font-size:16px}
+.resource-check .check-jump{display:none}
+.resource-check .check-steps li{padding-block:20px;line-height:1.6;border-bottom:1px solid var(--line);font-size:clamp(16px,1.25vw,19px);color:var(--body)}
+.resource-check #check-next:focus{outline:2px solid var(--accent);outline-offset:-3px}
 .source-list{margin-top:22px;display:flex;align-items:start;flex-direction:column}
 .resources .home-footer{margin-top:var(--section)}
 @media(max-width:1000px){
@@ -88,6 +94,7 @@
  .lab-group select{width:100%}
 }
 @media(max-width:820px){
+ .resource-check .check-jump{display:inline-flex}
  .lab,.lab-code,.resources .resource-spread{grid-template-columns:minmax(0,1fr)}
  .lab-form,.lab-code>div:first-child{border:0;border-bottom:1px solid var(--line)}
  .compare-head,.resources .resource-intro{align-items:start;flex-direction:column;gap:16px}
@@ -98,12 +105,13 @@
  .sim-footer{flex-wrap:wrap;row-gap:12px}
  .lab-buttons{gap:12px}
 }
+@media(max-width:490px){
+ .resource-check .check-item{grid-template-columns:minmax(0,1fr);gap:10px}
+}
 @media(max-width:420px){
  .lab{--room:16px;border-radius:14px}
  .lab-table{font-size:13px}
  .lab-table :is(td,th){padding-left:5px}
  .lab-buttons .btn{padding-inline:10px}
- .resource-check label{align-items:start;flex-direction:column;gap:6px}
- .resource-check select{width:100%}
  .resources .resource-intro{padding-block:28px 36px}
 }

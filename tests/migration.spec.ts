@@ -36,6 +36,46 @@ async function disconnect(page: Page) {
 
 test.use({ reducedMotion: "reduce" });
 
+test("the mobile example connects a fictional move to its privacy details and back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/migration/");
+  await expectExample(page);
+  const start = button(page, "Try the example");
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await start.press("Enter");
+  const editor = page.getByRole("form", { name: "Example wallet" });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveAccessibleDescription(/two shielded pools.*fictional amounts/);
+  const submit = button(page, "Simulate migration");
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  const source = page.getByLabel("Source pool");
+  await expect(source).toBeFocused();
+  await source.selectOption("orchard");
+  await page.getByLabel("Fee setting").selectOption("8");
+  await expect(result(page)).toHaveCount(0);
+  await submit.press("Enter");
+  await expect(page.getByRole("heading", { name: /Before and after/ })).toBeFocused();
+  await expect(page.getByTestId("migration-credit")).toHaveText("0.99992");
+  await expect(result(page)).toContainText("Would leave Orchard");
+  await expect(result(page)).toContainText("Would reach Ironwood");
+  await page.keyboard.press("Tab");
+  const details = button(page, "See privacy details");
+  await expect(details).toBeFocused();
+  await page.keyboard.press("Enter");
+  const visibility = page.getByRole("region", { name: "What would be visible?" });
+  await expect(visibility).toBeFocused();
+  await expect(visibility.getByText("Inferable", { exact: true })).toBeVisible();
+  await button(page, "Review balances").press("Enter");
+  await expect(page.getByRole("heading", { name: /Before and after/ })).toBeFocused();
+  await button(page, "Edit example").press("Enter");
+  await expect(editor).toBeFocused();
+  await expect(source).toHaveValue("orchard");
+  await expect(page.getByLabel("Fee setting")).toHaveValue("8");
+});
+
 for (const offline of [false, true]) {
   const mode = offline ? "file" : "hosted";
   const migration = offline ? `${file}#migration` : "/migration/";

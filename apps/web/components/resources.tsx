@@ -18,6 +18,12 @@ const fields = {
   pqReceive: "Receive PQ transparent payments",
 };
 const blank: WalletChecks = { synced: null, nu8: null, ironwood: null, pqReceive: null };
+const hints: Record<keyof WalletChecks, string> = {
+  synced: "Has your wallet caught up to the latest block?",
+  nu8: "Does your version support Zcash network upgrade 8?",
+  ironwood: "Can it send shielded ZEC using the Ironwood pool?",
+  pqReceive: "Can it generate a post-quantum transparent address? The amount is still public.",
+};
 const advice: Record<Check, string> = {
   sync: "Check whether your wallet has finished syncing before relying on its preview.",
   checkUpgrade: "Confirm NU8 support in the official release notes for your wallet.",
@@ -25,6 +31,17 @@ const advice: Record<Check, string> = {
   checkPq:
     "Check receiving support if you need a PQ transparent address. Sending and receiving are separate features.",
 };
+function nextStep(issue: Check, checks: WalletChecks) {
+  if (issue === "sync" && checks.synced === false)
+    return "Wait for sync to finish before relying on your wallet’s payment preview.";
+  if (issue === "checkUpgrade" && checks.nu8 === false)
+    return "You marked NU8 as unsupported. Check for an update from your wallet publisher.";
+  if (issue === "checkShielded" && checks.ironwood === false)
+    return "You marked Ironwood as unsupported. Ask your wallet provider which shielded options are available.";
+  if (issue === "checkPq" && checks.pqReceive === false)
+    return "You marked receiving as unsupported. Being able to send to a PQ address does not mean you can create one.";
+  return advice[issue];
+}
 const registry = [
   ["Zodl", "3.23.0", "Supported for seed accounts"],
   ["Zingo PC & Android", "3.1.1", "Send only"],
@@ -86,11 +103,15 @@ function Checklist() {
           Your wallet
         </h3>
         {(Object.keys(fields) as (keyof WalletChecks)[]).map((k) => (
-          <label key={k} htmlFor={`wallet-check-${k}`}>
-            {fields[k]}
+          <div className="check-item" key={k}>
+            <div>
+              <label htmlFor={`wallet-check-${k}`}>{fields[k]}</label>
+              <small id={`hint-${k}`}>{hints[k]}</small>
+            </div>
             <NativeSelect
               className="h-auto"
               id={`wallet-check-${k}`}
+              aria-describedby={`hint-${k}`}
               autoComplete="off"
               value={checks[k] === null ? "unknown" : checks[k] ? "yes" : "no"}
               onChange={(event) => {
@@ -102,27 +123,42 @@ function Checklist() {
               <option value="yes">Yes</option>
               <option value="no">No</option>
             </NativeSelect>
-          </label>
+          </div>
         ))}
-        <Button variant="link" onClick={() => set(blank)}>
-          <RotateCcw size={15} /> Reset checks
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
+          <Button className="check-jump" onClick={() => go("check-next")}>
+            View next steps <ArrowDown size={16} aria-hidden="true" />
+          </Button>
+          <Button variant="link" onClick={() => set(blank)}>
+            <RotateCcw size={15} /> Reset checks
+          </Button>
+        </div>
       </div>
-      <div className="lab-output" aria-live="polite">
-        <h3>What to check next</h3>
-        {issues === undefined ? (
-          <p>Checking…</p>
-        ) : issues === null ? (
-          <p>Local check unavailable.</p>
-        ) : issues.length ? (
-          issues.map((key) => <p key={key}>{advice[key]}</p>)
-        ) : (
-          <p>You’ve confirmed all four items. Review the final payment details in your wallet.</p>
-        )}
+      <section id="check-next" tabIndex={-1} aria-labelledby="check-heading" className="lab-output">
+        <h3 id="check-heading">What to check next</h3>
+        <div role="status" aria-atomic="true">
+          {issues === undefined ? (
+            <p>Checking…</p>
+          ) : issues === null ? (
+            <p>Local check unavailable.</p>
+          ) : issues.length ? (
+            <ul className="check-steps">
+              {issues.map((key) => (
+                <li key={key}>{nextStep(key, checks)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p>You’ve confirmed all four items. Review the final payment details in your wallet.</p>
+          )}
+        </div>
         <p>
+          {issues?.includes("sync") && "The remaining checks appear once you confirm sync. "}
           These checks use your answers only. They can’t verify your wallet, balances or security.
         </p>
-      </div>
+        <Button variant="link" className="mt-3" onClick={() => go("resource-1")}>
+          See wallet compatibility <ArrowDown size={16} aria-hidden="true" />
+        </Button>
+      </section>
     </div>
   );
 }
@@ -251,7 +287,7 @@ export function Resources({
             <p>
               {developer
                 ? "Edit a sample payment and see what the SDK tells your wallet before you sign."
-                : "Check which privacy features your wallet supports and what a transfer between pools could reveal."}
+                : "Answer four questions about your wallet to see what to check before you send ZEC. Choose “I don’t know” if you’re unsure."}
             </p>
             <Button className="ts-button mt-6" size="lg" onClick={() => go("resource-0")}>
               {developer ? "Try the SDK" : "Check my wallet"}

@@ -8,39 +8,52 @@ import {
   RotateCcw,
   ScanLine,
   SlidersHorizontal,
+  Undo2,
 } from "lucide-react";
 import { Select } from "radix-ui";
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { analyze } from "@/lib/analysis";
-import { choices, type Draft, endpoints, useSession } from "@/lib/session";
+import { choices, type Draft, endpoints, hasChanges, useSession } from "@/lib/session";
 import { Coin, EndpointIcon } from "./flow";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
 function Picker({
+  field,
   label,
   value,
   onChange,
   action,
 }: {
+  field: keyof PreviewRoute;
   action?: ReactNode;
   label: string;
   value: Endpoint;
   onChange: (e: Endpoint) => void;
 }) {
+  const changed = useSession((state) => state.report[field] !== value);
   return (
     <div className="field">
       <div className="label">
         {label}
+        {changed && <span className="change-note">Edited</span>}
         {action}
       </div>
       <Select.Root value={value} onValueChange={(item) => onChange(item as Endpoint)}>
-        <Select.Trigger className="control select" aria-label={label} data-endpoint={value}>
+        <Select.Trigger
+          id={`send-${field}`}
+          className="control select"
+          aria-label={label}
+          aria-describedby={`send-${field}-value`}
+          data-endpoint={value}
+        >
           <span className="type-icon">
             <EndpointIcon type={value} size={21} />
           </span>
-          <Select.Value>{endpoints[value].label}</Select.Value>
-          <small>{value === "shielded" ? "Hidden address" : "Public address"}</small>
+          <span className="selection" id={`send-${field}-value`}>
+            <Select.Value>{endpoints[value].label}</Select.Value>
+            <small>{value === "shielded" ? "Hidden address" : "Public address"}</small>
+          </span>
           <Select.Icon className="ml-auto">
             <ChevronDown size={18} />
           </Select.Icon>
@@ -74,20 +87,27 @@ function Picker({
 }
 
 export type PreviewRoute = Pick<Draft, "from" | "to">;
+export type Preview = {
+  simulate: (route: PreviewRoute) => void;
+  change: (field: keyof PreviewRoute, type: Endpoint) => void;
+};
 export function Setup({
   ref,
   preview,
   inspect,
   reset,
+  undo,
   onResult,
 }: {
   ref: Ref<HTMLElement>;
-  preview: Ref<(route: PreviewRoute) => void>;
+  preview: Ref<Preview>;
   inspect: () => void;
   reset: () => void;
+  undo: () => void;
   onResult: () => void;
 }) {
   const { draft, edit, commit } = useSession();
+  const changed = useSession(hasChanges);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<"amount" | "engine" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -124,7 +144,22 @@ export function Setup({
       },
     );
   }
-  useImperativeHandle(preview, () => submit);
+  useImperativeHandle(preview, () => ({
+    simulate: submit,
+    change(field, type) {
+      // An earlier run must not replace the new draft if its response arrives late.
+      cancel.current?.();
+      setBusy(false);
+      setError(null);
+      edit({ [field]: type });
+      requestAnimationFrame(() => {
+        const control = document.getElementById(`send-${field}`);
+        if (window.innerWidth <= 820)
+          control?.closest("section")?.scrollIntoView({ block: "start", behavior: "instant" });
+        control?.focus();
+      });
+    },
+  }));
 
   return (
     <section tabIndex={-1} ref={ref} className="panel setup" aria-labelledby="setup-title">
@@ -133,14 +168,21 @@ export function Setup({
           <SlidersHorizontal />
           Payment setup
         </h2>
-        <Button variant="ghost" size="sm" className="reset" onClick={reset}>
-          <RotateCcw size={15} />
-          Reset
+        <Button
+          variant="ghost"
+          size="sm"
+          className="reset"
+          onClick={changed ? undo : reset}
+          title={changed ? "Return to the last report" : "Restore the original example"}
+        >
+          {changed ? <Undo2 size={15} /> : <RotateCcw size={15} />}
+          {changed ? "Undo" : "Reset"}
         </Button>
       </div>
       <fieldset className="setup-body" disabled={!ready || busy}>
         <div className="routes">
           <Picker
+            field="from"
             label="Send from"
             value={draft.from}
             onChange={(from) => edit({ from })}
@@ -158,6 +200,7 @@ export function Setup({
             }
           />
           <Picker
+            field="to"
             label="Send to"
             value={draft.to}
             onChange={(to) => edit({ to })}
@@ -216,12 +259,13 @@ export function Setup({
           </Button>
           {error === "engine" ? (
             <p role="alert">
-              The local engine could not run. Check WebAssembly and worker support.
+              This browser couldn’t run the simulation. Check that it supports WebAssembly and
+              workers, then try again.
             </p>
           ) : (
             <p className="safety">
               <LockKeyhole size={14} />
-              No wallet needed. No funds will move.
+              Runs on this device. No funds move.
             </p>
           )}
         </div>

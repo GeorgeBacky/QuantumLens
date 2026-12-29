@@ -31,11 +31,13 @@ const headers = {
 
 // Serve only files enumerated inside the static export. No request logs.
 export async function createPreviewServer({ directory = output, live = false } = {}) {
-  const files = new Map();
+  let files;
   async function refresh() {
+    const next = new Map();
     for await (const path of glob("**/*.*", { cwd: directory })) {
-      files.set(`/${path.split(sep).join("/")}`, join(directory, path));
+      if (types[extname(path)]) next.set(`/${path.split(sep).join("/")}`, join(directory, path));
     }
+    files = next;
   }
   await refresh();
   if (!files.has("/index.html")) throw new Error("Run pnpm build first.");
@@ -65,9 +67,12 @@ export async function createPreviewServer({ directory = output, live = false } =
           })
           .end(JSON.stringify(current));
       }
-      if (url === "/") await refresh();
-      const file = files.get(url) ?? files.get(`${url.replace(/\/$/, "")}/index.html`);
-      if (!file || !["GET", "HEAD"].includes(req.method)) return res.writeHead(404).end();
+      if (!["GET", "HEAD"].includes(req.method)) return res.writeHead(404).end();
+      // Any page can be the first entry after a rebuild changes the chunk names.
+      const index = `${url.replace(/\/$/, "")}/index.html`;
+      if (url.endsWith(".html") || url.endsWith("/") || files.has(index)) await refresh();
+      const file = files.get(url) ?? files.get(index);
+      if (!file) return res.writeHead(404).end();
       const content = await readFile(file);
       res.writeHead(200, {
         "Content-Type": types[extname(file)] ?? "text/plain",

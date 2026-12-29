@@ -102,7 +102,11 @@
 #address-help {
   color: var(--muted);
 }
+#address-error {
+  color: var(--alert);
+}
 .inspect-entry .hero-actions {
+  gap: clamp(14px, 1.65vw, 26px);
   margin-top: 24px;
 }
 .inspect-entry .ts-button:disabled {
@@ -136,6 +140,18 @@
 }
 .inspector-page .inspect-result {
   padding-block: clamp(48px, 5vw, 84px);
+}
+.inspect-retry {
+  justify-self: start;
+}
+@media (min-width: 921px) {
+  .inspector-page .inspect-result {
+    grid-template-rows: auto 1fr;
+  }
+  .inspect-result .inspect-intro + div {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 .inspect-meta {
   color: var(--muted);
@@ -276,7 +292,6 @@
   line-height: 1.5;
 }
 .inspect-handoff {
-  grid-column: 2;
   margin-top: 12px;
   align-items: flex-start;
 }
@@ -381,12 +396,8 @@
   .inspect-spread h2, .inspect-spread h2 + p {
     max-width: 36em;
   }
-  .inspect-handoff {
-    grid-column: auto;
-    margin-top: -22px;
-  }
-  .inspect-intro .pc-link {
-    margin-top: 8px;
+  .inspect-result .inspect-retry {
+    margin-top: -14px;
   }
   .inspect-source label {
     font-size: 15px;
@@ -401,7 +412,7 @@
     padding: 0 0 48px;
   }
   .inspector-page .hero-art {
-    height: clamp(162px, min(55vw, 30svh), 278px);
+    height: clamp(106px, min(48vw, 21svh), 246px);
   }
   .inspector-page .pc-name {
     margin-bottom: 10px;
@@ -450,12 +461,6 @@
   }
   .inspect-spread h2 + p {
     margin-top: 14px;
-  }
-  .inspect-intro .pc-link {
-    min-height: 40px;
-  }
-  .inspect-handoff {
-    margin-top: -12px;
   }
   .inspect-source > div {
     grid-template-columns: 1fr 1.13fr 1.4fr;
@@ -528,6 +533,9 @@
   }
 }
 @media (max-width: 399px) {
+  .inspector-page .inspect-intro h2 {
+    font-size: clamp(29px, 9vw, 36px);
+  }
   .inspect-grid tr > th:first-child {
     padding-left: 8px;
   }
@@ -538,8 +546,23 @@
   .inspect-grid thead small {
     text-wrap: balance;
   }
-  .inspect-entry .hero-actions svg {
-    display: none;
+  .inspect-entry .hero-actions span {
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) and (max-height: 695px) {
+  .inspector-page .hero-art {
+    height: clamp(92px, 16svh, 112px);
+  }
+  .inspect-entry {
+    margin-top: 18px;
+  }
+  .inspect-entry .hero-actions {
+    margin-top: 12px;
+  }
+  .inspector-page .inspect-result {
+    padding-top: 18px;
+    row-gap: 18px;
   }
 }
 @media (max-width: 355px) {

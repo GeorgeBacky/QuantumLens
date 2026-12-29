@@ -18,6 +18,66 @@ const inspect = async (page: Page, address: string) => {
   await expect(input(page)).toHaveValue("");
 };
 
+test("the small-screen example leads straight to a keyboard comparison", { tag: "@beta" }, async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/inspector/");
+  await page.waitForLoadState("networkidle");
+  const example = button(page, "Try an example");
+  await expect(example).toBeInViewport({ ratio: 1 });
+  await input(page).press("Tab");
+  await expect(example).toBeFocused();
+  await page.keyboard.press("Enter");
+  const comparison = page.getByRole("region", { name: "Unified address" });
+  await expect(comparison).toBeFocused();
+  await expect(comparison).toHaveAccessibleDescription(/Example.*wallet chooses/);
+  await expect(comparison).toContainText("The shielded option hides the amount within one pool.");
+  const simulate = button(page, "Simulate shielded payment");
+  await expect(simulate).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Tab");
+  await expect(sender(page, "Shielded")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(sender(page, "Transparent")).toBeChecked();
+  await expect(comparison.getByText("Inferable", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(simulate).toBeFocused();
+  await expect(simulate).toHaveAccessibleDescription(/only the payment types.*No funds move/);
+  await button(page, "Check your address").press("Enter");
+  await expect(input(page)).toBeFocused();
+  await input(page).fill(unified);
+  await expect(example).toHaveCount(0);
+  await expect(button(page, "Inspect address")).toBeEnabled();
+  await expect(comparison).toHaveCount(0);
+});
+
+test("an unreadable QR image can be dismissed without retaining a previous result", {
+  tag: "@beta",
+}, async ({ page }) => {
+  await page.goto("/inspector/");
+  await page.waitForLoadState("networkidle");
+  await inspect(page, "t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs");
+  const file = page.getByLabel("Read QR image");
+  await expect(file).toHaveAccessibleDescription(/PNG or JPEG up to 6 MB/);
+  await file.setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("invalid image"),
+  });
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+  await input(page).press("Tab");
+  await expect(button(page, "Start over")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(input(page)).toBeFocused();
+  await expect(input(page)).toHaveValue("");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await expect(button(page, "Try an example")).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Transparent address" })).toHaveCount(0);
+});
+
 test("a Unified Address offers a live comparison and hands off only the selected types", async ({
   page,
   context,
@@ -196,6 +256,7 @@ test("public inspector checks offline, uses keyboard controls and never stores o
   await expect(page).toHaveURL(/\/simulator\/$/);
   await expect(page.getByRole("region", { name: "Privacy report" })).toBeFocused();
   await expect(page.getByText("Inferable", { exact: true })).toBeVisible();
+  await page.locator(".flow").scrollIntoViewIfNeeded();
   await expect(page.locator(".flow")).toHaveAttribute("data-renderer", "three");
   await expect(page).toHaveTitle(/Transaction Privacy Simulator/);
   await page.getByLabel("Amount (optional)").fill("8.5");
