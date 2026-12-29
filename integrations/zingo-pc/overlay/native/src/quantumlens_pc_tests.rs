@@ -1,4 +1,5 @@
-//! Test-only proposals. No user wallets, signing or transmission.
+//! Disposable test wallets only. Signing requires an ignored signed_regtest
+//! test, the explicit opt-in and one of the two fixed loopback fixtures.
 use super::*;
 use std::collections::BTreeMap;
 use zcash_address::{ToAddress as _, ZcashAddress};
@@ -183,12 +184,15 @@ fn malformed_rows_cannot_silently_drop_a_memo_or_turn_into_empty_payments() {
     assert!(payment_request(&rows).is_none());
 }
 
-// These cases use Zingolib's selection and fees. Never call the signer or sender.
+// The ordinary test suite uses only offline proposals.
 #[cfg(feature = "quantumlens-fixtures")]
 mod fixtures {
     use super::super::preview as native_preview;
     use super::*;
-    use zcash_protocol::consensus::NetworkUpgrade;
+    use zcash_protocol::{
+        consensus::{BranchId, NetworkUpgrade},
+        TxId,
+    };
     use zingolib::{
         testutils::{
             synthetic_wallet::SyntheticWalletBuilder,
@@ -460,7 +464,12 @@ mod fixtures {
     }
 
     // Both chains activate Ironwood at NU6.3. Only NU8 permits a modeled report.
-    async fn check_mined_inputs(client: &LightClient, tip: BlockHeight, destinations: &[PoolType]) {
+    async fn check_mined_inputs(
+        client: &LightClient,
+        tip: BlockHeight,
+        destinations: &[PoolType],
+        confirmed_sends: &[TxId],
+    ) {
         use pepper_sync::wallet::traits::SyncTransactions;
         use zcash_primitives::transaction::coinbase::is_coinbase;
 
@@ -478,11 +487,12 @@ mod fixtures {
             // Zingo omits mined_height on the proposal's ReceivedNote.
             // Verify its origin against the actual scanned transaction.
             let record = transactions.get(note.txid()).expect("scanned input");
-            assert!(is_coinbase(record.transaction()));
+            // After a real send the selector may use our confirmed change.
+            assert!(is_coinbase(record.transaction()) || confirmed_sends.contains(note.txid()));
             let height = record
                 .status()
                 .get_confirmed_height()
-                .expect("confirmed reward");
+                .expect("confirmed input");
             assert!(height > BlockHeight::from_u32(0) && height <= tip);
         }
         assert!(step.payment_pools().values().eq(destinations));
@@ -491,11 +501,148 @@ mod fixtures {
         assert_eq!(change[0].output_pool(), PoolType::IRONWOOD);
     }
 
-    // Opt-in only. Use a fresh wallet on a dedicated, stationary regtest chain
+    // Test harness protocol. The runner matches this disposable txid against
+    // Zebra's sole mempool entry before mining it. Do not retain the raw pipe.
+    async fn sign_and_confirm(
+        client: &mut LightClient,
+        uri: &http::Uri,
+        tip: BlockHeight,
+        case: &str,
+        fee: u64,
+        privacy: Option<&JsonValue>,
+    ) -> TxId {
+        use pepper_sync::wallet::{traits::SyncTransactions, SyncMode};
+        use std::io::Write;
+
+        assert_eq!(client.sync_mode(), SyncMode::NotRunning);
+        assert!(matches!(client.chain_type(), ChainType::Regtest(_)));
+        assert!(client.indexer_uri().as_ref() == Some(uri));
+        let next = tip + 1;
+        let branch = BranchId::for_height(&client.chain_type(), next);
+        let branch_id = format!("{:08x}", u32::from(branch));
+        let checked_tip = |info: zingolib::data::ServerInfo| {
+            assert_eq!(info.server_uri, *uri);
+            assert_eq!(info.chain_name, "regtest");
+            assert_eq!(info.sapling_activation_height, 1);
+            assert_eq!(info.consensus_branch_id, branch_id);
+            BlockHeight::from_u32(info.latest_block_height.try_into().unwrap())
+        };
+        assert_eq!(checked_tip(client.info().await.unwrap()), tip);
+
+        // The same stored-proposal confirmation as the native PC endpoint.
+        // No fallback or automatic retry when the result is uncertain.
+        let sent = client
+            .send_stored_proposal(true)
+            .await
+            .unwrap_or_else(|_| panic!("regtest {case} signing or submission failed"));
+        assert_eq!(sent.len(), 1);
+        let txid = sent[0];
+        let mut result = object! {
+            "branch" => branch_id.as_str(), "txid" => txid.to_string(), "height" => u32::from(next)
+        };
+        println!("\nSubmitted regtest {}", result.dump());
+        std::io::stdout().flush().unwrap();
+
+        tokio::time::timeout(Duration::from_secs(120), async {
+            loop {
+                let indexed = checked_tip(client.info().await.unwrap());
+                if indexed == next {
+                    break;
+                }
+                assert_eq!(indexed, tip, "unexpected block while waiting for miner");
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            let synced = client
+                .sync_to_tip_and_await()
+                .await
+                .expect("regtest resync");
+            assert_eq!(synced.sync_end_height, next);
+        })
+        .await
+        .expect("regtest confirmation timed out");
+
+        let wallet = client.wallet().read().await;
+        let record = wallet
+            .get_wallet_transactions()
+            .unwrap()
+            .get(&txid)
+            .expect("submitted transaction");
+        assert_eq!(record.status().get_confirmed_height(), Some(next));
+        let tx = record.transaction();
+        assert!(tx.txid() == txid);
+        assert_eq!(tx.consensus_branch_id(), branch);
+        assert_eq!(
+            wallet.calculate_transaction_fee(record).unwrap().into_u64(),
+            fee
+        );
+        let ironwood = tx.ironwood_bundle().expect("Ironwood bundle");
+        let transparent = tx.transparent_bundle();
+        let shield = case == "shield";
+        assert_eq!(
+            transparent.map_or(0, |bundle| bundle.input_count()),
+            usize::from(shield)
+        );
+        assert_eq!(
+            transparent.map_or(0, |bundle| bundle.output_count()),
+            usize::from(matches!(case, "transparent" | "mixed"))
+        );
+        if shield {
+            assert_eq!(i64::from(ironwood.value_balance()), fee as i64 - 25_000_000);
+        }
+        result["case"] = case.into();
+        result["fee"] = fee.into();
+        if let Some(report) = privacy {
+            result["privacy"] = report.clone();
+        }
+        println!("Signed regtest {}", result.dump());
+        txid
+    }
+
+    async fn shield_confirmed_payment(
+        client: &mut LightClient,
+        uri: &http::Uri,
+        tip: BlockHeight,
+        funding: TxId,
+    ) {
+        assert!(crate::refuse_while_deposit_resumes(client).await.is_none());
+        let proposal = client.propose_shield(AccountId::ZERO).await.unwrap();
+        assert_eq!(BlockHeight::from(proposal.min_target_height()), tip + 1);
+        assert_eq!(proposal.steps().len(), 1);
+        let step = proposal.steps().first();
+        assert!(step.is_shielding());
+        assert_eq!(step.transparent_inputs().len(), 1);
+        let source = step.transparent_inputs()[0].outpoint();
+        assert!(source.hash() == funding.as_ref() && source.n() == 0);
+        let fee = step.balance().fee_required().into_u64();
+        assert_eq!(step.balance().proposed_change().len(), 1);
+        assert_eq!(
+            step.balance().proposed_change()[0].value().into_u64() + fee,
+            25_000_000
+        );
+
+        // A send quote, preview and cancellation must leave the pending legacy
+        // shield alone. Confirm it without proposing a second time.
+        let rows = json::array![transparent()];
+        let quote = query(client, "quantumlens-quote", &rows).await;
+        let preview = query(client, "quantumlens-preview", &rows).await;
+        assert!(quote["fee"].is_number() && quote["fee"] == preview["fee"]);
+        let cancel = object! {
+            "kind" => "quantumlens-discard", "reviewId" => preview["reviewId"].clone()
+        };
+        assert_eq!(
+            native_preview(client, cancel).await,
+            r#"{"discarded":true}"#
+        );
+        let fresh = client.preview_shield(AccountId::ZERO).await.unwrap();
+        assert!(fresh.steps() == proposal.steps());
+        assert_eq!(fresh.min_target_height(), proposal.min_target_height());
+        sign_and_confirm(client, uri, tip, "shield", fee, None).await;
+    }
+
+    // Opt-in only. Use a fresh wallet on a dedicated regtest chain
     // mining to Zingolib's REG_O_ADDR_FROM_ABANDONART test vector. This path
     // never calls SyntheticWalletBuilder or injects notes or checkpoints.
-    async fn mined_regtest(port_var: &str, network: LocalNetwork) {
-        use zcash_protocol::consensus::BranchId;
+    async fn mined_regtest(port_var: &str, network: LocalNetwork, sign: bool) {
         use zingolib::{
             config::{ClientConfig, WalletConfig},
             testutils::{
@@ -509,6 +656,13 @@ mod fixtures {
             .expect("set the regtest indexer port")
             .parse::<std::num::NonZeroU16>()
             .expect("invalid indexer port");
+        if sign {
+            assert!(
+                std::env::var("QUANTUMLENS_REGTEST_SIGN").as_deref() == Ok("1"),
+                "requires explicit disposable regtest signing opt-in"
+            );
+            assert_eq!(port.get(), if network == nu8() { 19167 } else { 19067 });
+        }
         let uri: http::Uri = format!("http://127.0.0.1:{port}").parse().unwrap();
         let chain = ChainType::Regtest(network);
         let temp = tempfile::tempdir().unwrap();
@@ -533,9 +687,20 @@ mod fixtures {
         assert_eq!(info.server_uri, uri);
         assert_eq!(info.chain_name, "regtest");
         assert_eq!(info.sapling_activation_height, 1);
-        let tip = BlockHeight::from_u32(info.latest_block_height.try_into().unwrap());
+        let mut tip = BlockHeight::from_u32(info.latest_block_height.try_into().unwrap());
         let branch = u32::from(BranchId::for_height(&chain, tip));
         assert_eq!(info.consensus_branch_id, format!("{branch:08x}"));
+        if sign {
+            assert_eq!(info.latest_block_height, 110);
+            assert_eq!(
+                info.consensus_branch_id,
+                if network == nu8() {
+                    "42e13092"
+                } else {
+                    "37a5165b"
+                }
+            );
+        }
         let synced = tokio::time::timeout(Duration::from_secs(120), client.sync_to_tip_and_await())
             .await
             .expect("loopback sync timed out")
@@ -543,8 +708,17 @@ mod fixtures {
         assert_eq!(synced.sync_end_height, tip);
         assert_eq!(synced.blocks_scanned, u32::from(tip));
         assert_eq!(synced.ironwood_outputs_scanned, synced.blocks_scanned);
-        client.go_offline().await;
-        assert!(!client.is_online());
+        let mut public = transparent();
+        if sign {
+            // Keep the first public output for the subsequent legacy shield.
+            public["address"] =
+                zingolib::testutils::lightclient::get_base_address(&client, PoolType::TRANSPARENT)
+                    .await
+                    .into();
+        } else {
+            client.go_offline().await;
+            assert!(!client.is_online());
+        }
 
         // A separate public test vector owns the shielded recipient.
         let (_, address) = LightWallet::new(chain, wallet_config(HOSPITAL_MUSEUM_SEED))
@@ -553,10 +727,11 @@ mod fixtures {
             .unwrap();
         let mut private = shielded();
         private["address"] = address.encode(&chain).into();
+        let mut confirmed_sends = Vec::new();
         for (case, rows, pools, modeled) in [
             (
                 "transparent",
-                json::array![transparent()],
+                json::array![public],
                 vec![PoolType::TRANSPARENT],
                 report("modeled", &[("public", "public")]),
             ),
@@ -579,7 +754,25 @@ mod fixtures {
                 object! { "status" => "unavailable", "reason" => "inactive-upgrade" }
             };
             let answer = reviewed(&client, rows.clone(), expected.clone()).await;
-            check_mined_inputs(&client, tip, &pools).await;
+            check_mined_inputs(&client, tip, &pools, &confirmed_sends).await;
+            if sign {
+                let raw = answer.dump();
+                assert!(prepare_reviewed(&mut client, &raw).await);
+                assert!(slot().is_none());
+                let txid = sign_and_confirm(
+                    &mut client,
+                    &uri,
+                    tip,
+                    case,
+                    answer["fee"].as_u64().unwrap(),
+                    Some(&answer["privacy"]),
+                )
+                .await;
+                assert!(!prepare_reviewed(&mut client, &raw).await);
+                confirmed_sends.push(txid);
+                tip = tip + 1;
+                continue;
+            }
             let result = object! {
                 "case" => case, "branch" => info.consensus_branch_id.as_str(), "height" => info.latest_block_height,
                 "blocksScanned" => synced.blocks_scanned,
@@ -594,12 +787,16 @@ mod fixtures {
             }
             println!("Loopback regtest {}", result.dump());
         }
+        if sign {
+            shield_confirmed_payment(&mut client, &uri, tip, confirmed_sends[0]).await;
+            client.go_offline().await;
+        }
     }
 
     #[test]
     #[ignore = "requires a dedicated NU8 regtest indexer with mined test funds"]
     fn loopback_regtest_nu8() {
-        scenario(mined_regtest("QUANTUMLENS_REGTEST_NU8_PORT", nu8()));
+        scenario(mined_regtest("QUANTUMLENS_REGTEST_NU8_PORT", nu8(), false));
     }
 
     #[test]
@@ -608,6 +805,23 @@ mod fixtures {
         scenario(mined_regtest(
             "QUANTUMLENS_REGTEST_NU63_PORT",
             ChainType::DEFAULT_REGTEST_NETWORK,
+            false,
+        ));
+    }
+
+    #[test]
+    #[ignore = "signs and submits disposable NU8 transactions to the loopback miner"]
+    fn signed_regtest_nu8() {
+        scenario(mined_regtest("QUANTUMLENS_REGTEST_NU8_PORT", nu8(), true));
+    }
+
+    #[test]
+    #[ignore = "signs and submits disposable NU6.3 transactions to the loopback miner"]
+    fn signed_regtest_nu63() {
+        scenario(mined_regtest(
+            "QUANTUMLENS_REGTEST_NU63_PORT",
+            ChainType::DEFAULT_REGTEST_NETWORK,
+            true,
         ));
     }
 }

@@ -64,6 +64,7 @@ export function prepare(destination, localSource) {
   if (wasm < 0 || manifest.slice(wasm).includes("\n["))
     throw new Error("Review native dependencies after the SDK manifest change.");
   mkdirSync(join(native, "src"), { recursive: true });
+  copyFileSync(join(core, "LICENSE"), join(native, "LICENSE"));
   writeFileSync(join(native, "Cargo.toml"), `${manifest.slice(0, wasm).trimEnd()}\n`);
   for (const file of ["lib.rs", "proposal.rs", "address.rs"])
     copyFileSync(join(core, "src", file), join(native, "src", file));

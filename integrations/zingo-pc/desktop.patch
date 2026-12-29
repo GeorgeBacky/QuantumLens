@@ -91,7 +91,7 @@ index 56b2a71..a079169 100644
 +[features]
 +quantumlens-fixtures = ["zingolib/experimental"]
 diff --git a/native/src/lib.rs b/native/src/lib.rs
-index c920915..a6f1e41 100644
+index c920915..1eb9fb9 100644
 --- a/native/src/lib.rs
 +++ b/native/src/lib.rs
 @@ -14,4 +14,6 @@ extern "C" {
@@ -101,7 +101,13 @@ index c920915..a6f1e41 100644
 +mod quantumlens_pc;
  #[cfg(test)]
  mod lock_discipline_tests;
-@@ -493,4 +495,7 @@ where
+@@ -208,4 +210,5 @@ fn main(mut cx: ModuleContext) -> NeonResult<()> {
+     cx.export_function("resume_swap_deposit", resume_swap_deposit)?;
+     cx.export_function("pending_swap_deposit", pending_swap_deposit)?;
++    cx.export_function("preview_shield", preview_shield)?;
+     cx.export_function("shield", shield)?;
+     cx.export_function("clear_proposal", clear_proposal)?;
+@@ -493,4 +496,7 @@ where
          }
      };
 +    // This is the only access that can replace or remove the open client.
@@ -109,7 +115,7 @@ index c920915..a6f1e41 100644
 +    quantumlens_pc::forget();
      f(&mut guard)
  }
-@@ -3031,5 +3036,28 @@ fn interpret_memo_string(memo_str: String) -> Result<MemoBytes, String> {
+@@ -3031,5 +3037,28 @@ fn interpret_memo_string(memo_str: String) -> Result<MemoBytes, String> {
      };
      MemoBytes::from_bytes(&s_bytes)
 -        .map_err(|_| format!("Error creating output. Memo '{:?}' is too long", memo_str))
@@ -139,7 +145,7 @@ index c920915..a6f1e41 100644
 +        .map_err(|e| format!("Request Error: {}", cause_chain(&e)))
  }
 
-@@ -3046,46 +3074,12 @@ fn send(mut cx: FunctionContext) -> JsResult<JsPromise> {
+@@ -3046,46 +3075,12 @@ fn send(mut cx: FunctionContext) -> JsResult<JsPromise> {
                  let json_args = match json::parse(&send_json) {
                      Ok(parsed) => parsed,
 -                    // With the position and the character that broke it: a
@@ -191,7 +197,52 @@ index c920915..a6f1e41 100644
 +                    Err(error) => return object! { "error" => error }.pretty(2),
                  };
                  // A memo-bearing deposit is not proposed here. It has its
-@@ -3351,7 +3345,21 @@ fn clear_proposal(mut cx: FunctionContext) -> JsResult<JsPromise> {
+@@ -3282,5 +3277,13 @@ async fn refuse_while_deposit_resumes(lightclient: &LightClient) -> Option<Strin
+ }
+
+-fn shield(mut cx: FunctionContext) -> JsResult<JsPromise> {
++fn preview_shield(cx: FunctionContext) -> JsResult<JsPromise> {
++    shield_request(cx, true)
++}
++
++fn shield(cx: FunctionContext) -> JsResult<JsPromise> {
++    shield_request(cx, false)
++}
++
++fn shield_request(mut cx: FunctionContext, preview: bool) -> JsResult<JsPromise> {
+     spawn_promise(&mut cx, move || -> Result<String, ZingolibError> {
+         with_initialized_lightclient(|lightclient| {
+@@ -3289,5 +3292,11 @@ fn shield(mut cx: FunctionContext) -> JsResult<JsPromise> {
+                     return refusal;
+                 }
+-                match lightclient.propose_shield(AccountId::ZERO).await {
++                // A fee lookup must never replace a proposal or acquire its sync pause.
++                let result = if preview {
++                    lightclient.preview_shield(AccountId::ZERO).await
++                } else {
++                    lightclient.propose_shield(AccountId::ZERO).await
++                };
++                match result {
+                     Ok(proposal) => {
+                         if proposal.steps().len() != 1 {
+@@ -3325,14 +3334,6 @@ fn shield(mut cx: FunctionContext) -> JsResult<JsPromise> {
+ }
+
+-// clear_proposal: drops the proposal a quote left behind.
+-//
+-// Proposing is how this app asks what a send or a shield would cost, and
+-// zingolib stores the proposal it answers with — and, with it, a guard that
+-// keeps the sync engine paused until the proposal is consumed or cleared. A
+-// quote consumes nothing, so every fee shown on screen used to leave both
+-// behind. That was invisible while sync ended at the chain tip: pausing an
+-// engine that was not running does nothing. Under continuous sync the engine
+-// is always running, and the first fee quote would have stopped it scanning
+-// for the rest of the session.
++// Explicitly abandon a stored proposal and release its sync pause.
++// Fee lookups use previews and never need this operation.
+ fn clear_proposal(mut cx: FunctionContext) -> JsResult<JsPromise> {
+     spawn_promise(&mut cx, move || -> Result<String, ZingolibError> {
+@@ -3351,7 +3352,25 @@ fn clear_proposal(mut cx: FunctionContext) -> JsResult<JsPromise> {
 
  fn confirm(mut cx: FunctionContext) -> JsResult<JsPromise> {
 +    // Only the existing no-argument call may consume a shield or swap proposal.
@@ -207,13 +258,17 @@ index c920915..a6f1e41 100644
 +                // Keep selection, verification and the existing confirm under
 +                // the same exclusive client lock. No other IPC may interleave.
 +                if let Some(raw) = &reviewed {
++                    // A late sync launch can land after the renderer's final poll.
++                    if lightclient.sync_mode() != SyncMode::NotRunning {
++                        return object! { "error" => "quantumlens-sync-unconfirmed" }.pretty(2);
++                    }
 +                    if !quantumlens_pc::prepare_reviewed(lightclient, raw).await {
 +                        return object! { "error" => "quantumlens-review-changed" }.pretty(2);
 +                    }
 +                }
                  match lightclient
                      .send_stored_proposal(true)
-@@ -3364,4 +3372,9 @@ fn confirm(mut cx: FunctionContext) -> JsResult<JsPromise> {
+@@ -3364,4 +3383,9 @@ fn confirm(mut cx: FunctionContext) -> JsResult<JsPromise> {
                      // which names the call that failed and nothing about why.
                      Err(e) => {
 +                        // Preflight can fail before zingolib takes the proposal.

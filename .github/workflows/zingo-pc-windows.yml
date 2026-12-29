@@ -33,6 +33,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location "$env:RUNNER_TEMP/desktop/native"
           cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Check offline proposals and isolate the Windows regtest runner
+        run: |
+          $config = "$env:GITHUB_WORKSPACE/integrations/zingo-pc/regtest/proving.toml"
+          Set-Location "$env:RUNNER_TEMP/desktop/native"
+          cargo test --config $config --frozen --lib --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params,quantumlens-fixtures quantumlens -- --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = @(Get-ChildItem target/x86_64-pc-windows-msvc/debug/deps/zingolib_native-*.exe)
+          if ($tests.Count -ne 1) { throw "Expected one test executable" }
+          Copy-Item $tests[0].FullName "$env:RUNNER_TEMP/zingo-regtest.exe"
+          Get-FileHash "$env:RUNNER_TEMP/zingo-regtest.exe" -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zingo-pc-regtest-msvc-x64
+          path: ${{ runner.temp }}/zingo-regtest.exe
+          if-no-files-found: error
+          retention-days: 3
       - name: Build the x64 wallet module without test-only features
         run: |
           Set-Location "$env:RUNNER_TEMP/desktop/native"
@@ -58,7 +74,3 @@ jobs:
             ${{ runner.temp }}/desktop/build/vcruntime*.dll
           if-no-files-found: error
           retention-days: 3
-      - name: Check proposals with an offline test wallet on Windows
-        run: |
-          Set-Location "$env:RUNNER_TEMP/desktop/native"
-          cargo test --frozen --lib --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params,quantumlens-fixtures quantumlens -- --test-threads=1

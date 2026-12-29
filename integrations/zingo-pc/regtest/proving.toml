@@ -1,0 +1,16 @@
+# Use the existing proving libraries at their normal optimized speed in
+# test executables. Keep wallet assertions and the desktop profile unchanged.
+[profile.test.package.orchard]
+opt-level = 3
+[profile.test.package.halo2_proofs]
+opt-level = 3
+[profile.test.package.halo2_gadgets]
+opt-level = 3
+[profile.test.package.pasta_curves]
+opt-level = 3
+[profile.test.package.sinsemilla]
+opt-level = 3
+[profile.test.package.blake2b_simd]
+opt-level = 3
+[profile.test.package.reddsa]
+opt-level = 3
