@@ -30,7 +30,7 @@ Keep shared rules in Rust and expose them through a strict SDK type. Keep presen
 | Change | Useful checks from the repository root |
 | --- | --- |
 | Documentation | Run any changed example. Check relative links, small screens and both GitHub themes. Run `node scripts/readme-cover.mjs` only when updating the cover. |
-| Rust or TypeScript SDK | `cargo fmt --all -- --check`, `pnpm --filter @quantumlens/core test`, `pnpm demo:wallet` and `pnpm demo:wallet-preview` |
+| Rust or TypeScript SDK | `cargo fmt --all -- --check`, `pnpm verify:sdk`, `pnpm demo:review`, `pnpm demo:wallet` and `pnpm demo:wallet-preview`. No browser installation is needed for these checks. |
 | Browser | `pnpm exec playwright install chromium firefox webkit` once, then `pnpm verify`. Use `pnpm test:cross` and `pnpm test:ux` for interaction changes. |
 | Zingo PC | `node --test integrations/zingo-pc/prepare.test.mjs integrations/zingo-pc/regtest/sign.test.mjs` and the [pinned wallet checks](integrations/zingo-pc/README.md#reproduce-the-offline-trial) |
 | Dependency updates | Review the new licenses. After building, run `node packages/core/scripts/notices.mjs --check`. Use `--write` to refresh reviewed changes and inspect the resulting diff. |

@@ -107,6 +107,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 
 | Command | What it exercises |
 | --- | --- |
+| `pnpm verify:sdk` | Build, type checks, Rust and TypeScript tests, dependency notices and a local archive in `dist/sdk/` without browser setup |
 | `pnpm demo:review` | Five payment plans and the messages a user would see |
 | `pnpm demo:wallet-preview` | Indexed payment order, cancellation and unsupported plans |
 | `pnpm demo:preview` | Draft edits and late responses |

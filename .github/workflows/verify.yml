@@ -50,31 +50,25 @@ jobs:
           tar -xzf bindgen.tar.gz "$bundle/wasm-bindgen"
           echo "$RUNNER_TEMP/$bundle" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - run: pnpm verify
-      - run: pnpm test:cross
-      - run: pnpm test:ux
+      - name: Verify the SDK without browser dependencies
+        run: |
+          cargo fetch --locked --target wasm32-unknown-unknown
+          pnpm verify:sdk
+          cargo package --locked -p quantum-core
+          cmp LICENSE packages/core/LICENSE
+          cmp LICENSE crates/quantum-core/LICENSE
       - run: pnpm demo:wallet
       - run: pnpm demo:pools
       - run: pnpm demo:migration
       - run: pnpm demo:preview
-      - run: pnpm release:prepare
-      - run: pnpm release:check
-      - name: Check licenses in the packed SDK
-        run: |
-          cargo fetch --locked --target wasm32-unknown-unknown
-          node packages/core/scripts/notices.mjs --check
-          cmp LICENSE packages/core/LICENSE
-          cmp LICENSE crates/quantum-core/LICENSE
-          tar -xOf dist/release/quantumlens-core-*.tgz package/LICENSE | cmp LICENSE -
-          tar -xOf dist/release/quantumlens-core-*.tgz package/THIRD_PARTY_NOTICES.txt | cmp packages/core/THIRD_PARTY_NOTICES.txt -
-      - run: pnpm stage:site
-      - name: Verify the archive outside the workspace
+      - name: Verify the SDK archive outside the workspace
         run: |
           consumer=$(mktemp -d "$RUNNER_TEMP/quantumlens-consumer.XXXXXXXX")
           cd "$consumer"
           npm init -y
-          npm install --ignore-scripts --no-audit "$GITHUB_WORKSPACE"/dist/release/quantumlens-core-*.tgz
+          npm install --ignore-scripts --no-audit "$GITHUB_WORKSPACE"/dist/sdk/quantumlens-core-*.tgz
+          cmp "$GITHUB_WORKSPACE/LICENSE" node_modules/@quantumlens/core/LICENSE
+          cmp "$GITHUB_WORKSPACE/packages/core/THIRD_PARTY_NOTICES.txt" node_modules/@quantumlens/core/THIRD_PARTY_NOTICES.txt
           node node_modules/@quantumlens/core/examples/review.mjs
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
@@ -88,3 +82,15 @@ jobs:
           flags=(--strict --noEmit --noUncheckedIndexedAccess --target ES2022 --lib ES2022,DOM --typeRoots ./node_modules/@types)
           node "$tsc" "${flags[@]}" --module NodeNext --moduleResolution NodeNext consumer.mts
           node "$tsc" "${flags[@]}" --module ESNext --moduleResolution Bundler consumer.mts
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm verify
+      - run: pnpm test:cross
+      - run: pnpm test:ux
+      - run: pnpm release:prepare
+      - run: pnpm release:check
+      - name: Match the tested SDK and licenses to the release archive
+        run: |
+          cmp dist/sdk/quantumlens-core-*.tgz dist/release/quantumlens-core-*.tgz
+          tar -xOf dist/release/quantumlens-core-*.tgz package/LICENSE | cmp LICENSE -
+          tar -xOf dist/release/quantumlens-core-*.tgz package/THIRD_PARTY_NOTICES.txt | cmp packages/core/THIRD_PARTY_NOTICES.txt -
+      - run: pnpm stage:site
