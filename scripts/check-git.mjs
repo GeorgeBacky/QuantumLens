@@ -29,6 +29,7 @@ const local = [
   "apps/web/public/network/summary.json.123.tmp",
   "playwright/.auth/user.json",
   "test-results/trace.zip",
+  "test-results-firefox/error-context.md",
   "reports/review.log",
   "quantumlens-core-0.2.0.tgz",
   "target/release/example",

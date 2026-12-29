@@ -57,6 +57,7 @@ playwright/.auth/
 playwright-report/
 blob-report/
 test-results/
+test-results-*/
 *.har
 
 # Machine-specific files
