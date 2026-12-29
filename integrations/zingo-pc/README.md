@@ -3,6 +3,8 @@
 This private integration targets [Zingo PC 3.1.2 build 212](https://github.com/zingolabs/zingo-pc/tree/fd14d635e531de5ea1aebf51dde06e0f7daa2a5a).
 It changes a separate checkout. It never patches an installed wallet. Zingo has not reviewed, adopted or distributed this build.
 
+Start with the [review draft](REVIEW.md), [Windows x64 instructions](windows/README.md) or [mined regtest scenarios](regtest/README.md). The desktop preview replays six sanitized reports. The Linux tests establish the live connection to local indexers.
+
 ## What users see
 
 Send and the dashboard's Quick Send share one confirmation screen. After Zingo checks the recipient names, the screen shows the wallet's proposed fee, total and a **QuantumLens Privacy Review**. The panel explains which recipient addresses and amounts may be visible on the blockchain. It also covers the sender address, change addresses and fee. The form's early estimate is replaced by the proposal review at confirmation.
@@ -14,6 +16,8 @@ Send and the dashboard's Quick Send share one confirmation screen. After Zingo c
 | Restricted | Confirmation stays disabled. Return to the form to change the payment. |
 | Missing, expired or malformed preview | Confirmation stays disabled. Request a fresh review. |
 | Different proposal after authorization | Stop and show a new review. A second confirmation and authorization are required. |
+| Sync could not be confirmed stopped | Do not call native confirmation. Wait for sync and start a fresh review. |
+| Lost response after calling confirmation | Display an unknown payment status and offer History. Never assume that the payment failed. |
 
 The model applies at NU8 on mainnet. Regtest is marked as a simulation. Testnet and earlier activation heights have no visibility estimate. A hidden address describes what appears on chain. It does not imply anonymity against a counterparty, a network observer or someone with access to the device.
 
@@ -25,6 +29,7 @@ The model applies at NU8 on mainnet. Regtest is marked as a simulation. Testnet 
 - The main process binds the existing authorization to the originating renderer and review reference. The authorization expires after two minutes and can be consumed only once. The existing Zingo setting determines whether a device prompt appears. The acknowledgment for a limited estimate is a renderer control.
 - Under its exclusive wallet lock, Rust checks the exact request, fee and report, recreates the proposal, then compares the ordered steps, selected inputs, payment pools, change, memo data, anchors, target height, transaction version, confirmation policy and fee parameters. A new block alone can require another review. The existing signing path runs only after a match. An ambiguous send failure calls for checking transaction history before any manual retry.
 - Only ordinary sends use this path. Swaps, shielding and other legacy operations keep their existing APIs. This is not a security boundary against a compromised wallet process or renderer.
+- Quotes and previews preserve a pending shield. The Electron handler refuses a reviewed confirmation while a shield is pending. Legacy operations can span multiple calls and still require concurrency testing.
 
 ## Reproduce the offline trial
 
@@ -57,4 +62,4 @@ The [workflow](../../.github/workflows/zingo-pc.yml) checks the selected UI suit
 
 ## Release limits
 
-Use only synthetic data. This trial uses an unsigned Linux debug module with runtime Sapling parameters, a placeholder swap configuration and English review text. Tests substitute the device prompt and stop before signing or broadcasting. Installed desktop builds, OS authentication on each platform, live chain behavior and concurrent legacy spend flows still need independent validation. No real funds, signed installer or upstream release are part of the trial.
+Use only public test vectors, isolated regtest rewards or synthetic data. The Linux and Windows trials use debug modules with runtime Sapling parameters, a placeholder swap configuration and English review text. Tests substitute the device prompt and stop before signing or broadcasting. Signed installation, OS authentication on each platform, live mainnet behavior and concurrent legacy spend flows still need independent validation. No real funds, signed installer or upstream release are part of the trial.

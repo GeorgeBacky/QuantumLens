@@ -1,0 +1,102 @@
+[
+  {
+    "case": "transparent",
+    "branch": "37a5165b",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "status": "unavailable",
+      "reason": "inactive-upgrade"
+    },
+    "fee": 15000
+  },
+  {
+    "case": "shielded",
+    "branch": "37a5165b",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "status": "unavailable",
+      "reason": "inactive-upgrade"
+    },
+    "fee": 10000
+  },
+  {
+    "case": "mixed",
+    "branch": "37a5165b",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "status": "unavailable",
+      "reason": "inactive-upgrade"
+    },
+    "fee": 15000
+  },
+  {
+    "case": "transparent",
+    "branch": "42e13092",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "model": "mainnet-nu8",
+      "scope": "regtest-simulation",
+      "status": "modeled",
+      "sender": "hidden",
+      "recipients": [
+        {
+          "address": "public",
+          "amount": "public"
+        }
+      ],
+      "change": ["hidden"],
+      "fee": "public"
+    },
+    "fee": 3000
+  },
+  {
+    "case": "shielded",
+    "branch": "42e13092",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "model": "mainnet-nu8",
+      "scope": "regtest-simulation",
+      "status": "modeled",
+      "sender": "hidden",
+      "recipients": [
+        {
+          "address": "hidden",
+          "amount": "hidden"
+        }
+      ],
+      "change": ["hidden"],
+      "fee": "public"
+    },
+    "fee": 2000
+  },
+  {
+    "case": "mixed",
+    "branch": "42e13092",
+    "height": 110,
+    "blocksScanned": 110,
+    "privacy": {
+      "model": "mainnet-nu8",
+      "scope": "regtest-simulation",
+      "status": "partial",
+      "sender": "hidden",
+      "recipients": [
+        {
+          "address": "hidden",
+          "amount": "unknown"
+        },
+        {
+          "address": "public",
+          "amount": "public"
+        }
+      ],
+      "change": ["hidden"],
+      "fee": "public"
+    },
+    "fee": 3000
+  }
+]

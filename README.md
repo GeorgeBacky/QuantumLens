@@ -102,7 +102,7 @@ The readiness page includes manual questions, a dated public wallet compatibilit
 
 ## SDK
 
-The [Zingo PC integration](integrations/zingo-pc/README.md) adds QuantumLens Privacy Review to the shared Send and Quick Send confirmation screen. The native wallet checks the exact proposal again after authorization. This private prototype has been tested with synthetic funds offline. It has not been submitted to Zingo or released to users.
+The [Zingo PC integration](integrations/zingo-pc/README.md) adds QuantumLens Privacy Review to Send and Quick Send. The native wallet checks the exact proposal again after authorization. The private prototype includes a [Windows x64 review build](integrations/zingo-pc/windows/README.md) and [two loopback regtest networks](integrations/zingo-pc/regtest/README.md). See the [technical review draft](integrations/zingo-pc/REVIEW.md) for the trust boundaries and open questions. It has not been submitted to Zingo or released to users.
 
 The [Zingo CLI integration](integrations/zingo/README.md) runs the native Rust SDK on the proposal a local wallet selects for `send`. The trial uses an opt-in build of pinned upstream code and synthetic offline funds. The patch is local to this project. The website continues to use the same Rust engine through WebAssembly with no connection to a wallet.
 

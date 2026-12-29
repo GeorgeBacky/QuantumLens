@@ -26,7 +26,7 @@ const review: WalletReview = {
 };
 const txids = ["ab".repeat(32), "cd".repeat(32)];
 const diagnostic = "synthetic private diagnostic";
-const unknownStatus = "Unable to verify send status. Check your history before trying again.";
+const unknownStatus = "quantumlens-send-unknown";
 const changed = "quantumlens-review-changed";
 
 // Keep the real stop, poll, spend and restart sequence. Only its external
@@ -121,7 +121,9 @@ it("hides a rejected native call without retrying a payment that might have gone
 
 it("does not confirm when sync fails to stop and keeps its diagnostic private", async () => {
   jest.mocked(native.stop_sync).mockRejectedValueOnce(new Error(diagnostic));
-  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(new Error(unknownStatus));
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+    new Error("quantumlens-sync-unconfirmed"),
+  );
   expect(native.confirm).not.toHaveBeenCalled();
   expect(rpc.configure).toHaveBeenCalledTimes(1);
   expectNoFallbackOrDiagnostics();
@@ -139,4 +141,45 @@ it("leaves an in-flight spend alone and requires review again", async () => {
   await expect(RPC.spending(() => rpc.sendReviewedTransaction(payments, review))).rejects.toEqual(new Error(changed));
   expect(native.confirm).not.toHaveBeenCalled();
   expectNoFallbackOrDiagnostics();
+});
+
+it.each(["", "bad payload", "{}", '{"sync_failed":{"reason":"sensitive"}}', '{"sync_complete":null}'])(
+  "requires a confirmed sync stop #%#",
+  async (result) => {
+    jest.mocked(native.poll_sync).mockResolvedValueOnce(result);
+    await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+      new Error("quantumlens-sync-unconfirmed"),
+    );
+    expect(native.confirm).not.toHaveBeenCalled();
+    expectNoFallbackOrDiagnostics();
+  },
+);
+it("withholds the payment when polling throws", async () => {
+  jest.mocked(native.poll_sync).mockRejectedValueOnce(new Error(diagnostic));
+  await expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(
+    new Error("quantumlens-sync-unconfirmed"),
+  );
+  expect(native.confirm).not.toHaveBeenCalled();
+});
+it("withholds the payment on timeout", async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(native.poll_sync).mockResolvedValue("Sync task is not complete.");
+    await Promise.all([
+      expect(rpc.sendReviewedTransaction(payments, review)).rejects.toEqual(new Error("quantumlens-sync-unconfirmed")),
+      jest.advanceTimersByTimeAsync(31_000),
+    ]);
+    expect(native.confirm).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("allows a completed sync report with an explicit end height", async () => {
+  jest.mocked(native.poll_sync).mockImplementationOnce(async () => {
+    calls.push("poll_sync");
+    return '{"sync_complete":{"sync_end_height":110}}';
+  });
+  await expect(rpc.sendReviewedTransaction(payments, review)).resolves.toBe(txids.join(", "));
+  expectOneConfirmation();
 });

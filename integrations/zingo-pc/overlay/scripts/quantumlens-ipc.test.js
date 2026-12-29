@@ -197,3 +197,17 @@ test("turning off device authentication skips the OS prompt but still binds the 
   assert.equal(ipc.calls.prompts, 0);
   assert.deepEqual(ipc.calls.confirms, [[reviewed("A")]]);
 });
+
+test("preview does not take a pending shield and its authorization cannot be reused", async () => {
+  const ipc = bridge();
+  await ipc.shield();
+  for (const kind of ["quantumlens-quote", "quantumlens-preview"])
+    await ipc.send(JSON.stringify({ kind, payments: [] }));
+  await ipc.authorize("review-3");
+  assert.equal(JSON.parse(await ipc.confirm(reviewed("review-3"))).error, "quantumlens-review-changed");
+  assert.equal(ipc.calls.confirms.length, 0);
+  await ipc.confirm();
+  assert.deepEqual(ipc.calls.confirms, [[]]);
+  assert.equal(ipc.calls.prompts, 1);
+  assert.ok(JSON.parse(await ipc.confirm(reviewed("review-3"))).error);
+});
