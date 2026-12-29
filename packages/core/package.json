@@ -1,5 +1,6 @@
 {
   "name": "@quantumlens/core",
+  "license": "MIT",
   "version": "0.2.0-alpha.6",
   "description": "Local Zcash address inspection and pre-signing transaction visibility checks",
   "type": "module",

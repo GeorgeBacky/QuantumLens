@@ -1,5 +1,6 @@
 {
   "name": "@quantumlens/web",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "version": "0.1.0",
