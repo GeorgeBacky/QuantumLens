@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { createPreviewServer } from "../apps/web/scripts/serve.mjs";
-import { verifyHost } from "../apps/web/scripts/verify-host.mjs";
+import { verifyHost, verifyPreview } from "../apps/web/scripts/verify-host.mjs";
+import { loadFixture } from "./preview-fixture.mjs";
 
 const paths = [
   "/",
@@ -67,12 +68,12 @@ async function fixture(t) {
   await save("/network/summary.json.123.tmp", "incomplete publication");
   await save(offline, documentFor(offline));
   await save(sums, `${digest(documentFor(offline), "hex")}  QuantumLens.html\n`);
-  const server = await createPreviewServer({ directory });
+  const server = await createPreviewServer({ directory, loadSite: loadFixture });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}/`;
-  const verify = (request) => verifyHost(base, { directory, request });
+  const verify = async (request) => verifyPreview(base, await loadFixture(directory), request);
   const withChange = (target, change) =>
     verify(async (url, init) => {
       const actual = await fetch(url, init);
@@ -107,18 +108,13 @@ test("the loopback preview serves the canonical export without credentials or li
   assert.equal(await response.json(), null);
 });
 
-test("unexpected local names, asset types and links stop verification before any requests", async (t) => {
-  const { directory, save, verify } = await fixture(t);
-  let calls = 0;
-  const check = () => verify(() => calls++);
-  for (const path of ["/.private-example.css", "/private-example%23.css", "/other.bin"]) {
-    await save(path, "unexpected");
-    await assert.rejects(check(), /local export/i);
-    await rm(join(directory, path));
-  }
-  await symlink(join(directory, "guide"), join(directory, "linked"), "junction");
-  await assert.rejects(check(), /local export/i);
-  assert.equal(calls, 0);
+test("preloaded bytes can only be compared on loopback", async () => {
+  let requests = 0;
+  assert.throws(
+    () => verifyPreview("https://preview.invalid", { files: new Map() }, () => requests++),
+    /loopback/i,
+  );
+  assert.equal(requests, 0);
 });
 
 test("discovering extra files cannot replace a required page or script chunk", async (t) => {
@@ -168,7 +164,7 @@ test("the checker never follows a redirect or echoes a transport error", async (
   await once(redirect, "listening");
   t.after(() => redirect.close());
   await assert.rejects(
-    verifyHost(`http://127.0.0.1:${redirect.address().port}`, { directory }),
+    verifyPreview(`http://127.0.0.1:${redirect.address().port}`, await loadFixture(directory)),
     /redirect/i,
   );
   assert.deepEqual(requests, ["/"]);
@@ -227,8 +223,41 @@ test("the checker fails closed on redirection, host rewrites and missing privacy
   }
 });
 
+test("deployment rejects unreviewed host telemetry and automatic navigation", async (t) => {
+  const { withChange } = await fixture(t);
+  for (const [header, value] of [
+    ["NEL", '{"report_to":"example","max_age":60}'],
+    ["Report-To", '{"group":"example"}'],
+    ["Reporting-Endpoints", 'example="https://reports.invalid/"'],
+    ["Content-Security-Policy", "frame-ancestors 'none'; report-uri /reports"],
+    ["Content-Security-Policy-Report-Only", "default-src 'self'; report-to example"],
+    ["Link", "</new.css>; rel=preload; as=style"],
+    ["Refresh", "0; url=/other/"],
+    ["Speculation-Rules", '"/rules.json"'],
+    ["Accept-CH", "Sec-CH-UA-Platform-Version"],
+    ["Critical-CH", "Sec-CH-UA-Platform-Version"],
+  ]) {
+    await assert.rejects(withChange("/", { header, value }), /unreviewed|reporting/i, header);
+  }
+});
+
+test("local assets cannot gain extra CSP destinations in a reviewed build", async (t) => {
+  const { save, verify } = await fixture(t);
+  for (const rule of [
+    "img-src https:",
+    "font-src *",
+    "style-src https:",
+    "script-src-elem 'unsafe-inline'",
+    "object-src 'self'",
+    "report-to example",
+  ]) {
+    await save("/", documentFor("/").replace("worker-src blob:", `worker-src blob:; ${rule}`));
+    await assert.rejects(verify(), /csp/i, rule);
+  }
+});
+
 test("a published summary may change but must match the dashboard schema and headers", async (t) => {
-  const { save, withChange } = await fixture(t);
+  const { save, withChange, base } = await fixture(t);
   const snapshot = {
     observedAt: Date.now(),
     delayed: false,
@@ -245,6 +274,11 @@ test("a published summary may change but must match the dashboard schema and hea
   };
   await save(summary, JSON.stringify(snapshot));
   const updated = JSON.stringify({ ...snapshot, height: snapshot.height + 1 });
+  await save(summary, updated.padEnd(65536));
+  assert.equal((await fetch(new URL(summary, base))).status, 200);
+  await save(summary, updated.padEnd(65537));
+  assert.equal((await fetch(new URL(summary, base))).status, 503);
+  await save(summary, JSON.stringify(snapshot));
   assert.equal(
     await withChange(summary, { body: updated }),
     paths.length + Object.keys(assets).length + 2,

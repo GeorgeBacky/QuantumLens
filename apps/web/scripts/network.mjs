@@ -1,14 +1,13 @@
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-import { maxAge, readSnapshot, utcDay } from "../lib/network.ts";
+import { maxAge, readBoundedJson, readSnapshot, utcDay } from "../lib/network.ts";
 
 const source = "https://zecstats.org/api/zec/summary";
 const interval = 120000;
 const ready = (info) => info?.ok === true && info.stale === false;
 const seen = (iso, now) => {
-  const value = Date.parse(iso);
+  const value = typeof iso === "string" ? Date.parse(iso) : NaN;
   if (!Number.isFinite(value) || value > now + 60000) throw new Error("Invalid observation time");
   return value;
 };
@@ -148,35 +147,30 @@ export function normalize(raw, now = Date.now()) {
 }
 
 export async function fetchNetwork(request = fetch, now = Date.now()) {
-  const response = await request(source, {
-    headers: { "user-agent": "QuantumLens/0.2 (Zcash Network Dashboard)" },
-    credentials: "omit",
-    redirect: "error",
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) {
-    const error = new Error("Network source unavailable");
+  let wait = 0;
+  try {
+    const response = await request(source, {
+      headers: { "user-agent": "QuantumLens/0.2 (Zcash Network Dashboard)" },
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
     const retry = response.headers.get("retry-after");
-    if (retry)
-      error.wait = Number.isFinite(+retry) ? Number(retry) * 1000 : Date.parse(retry) - now;
+    if (response.status !== 200 && retry)
+      wait = Number.isFinite(+retry) ? Number(retry) * 1000 : Date.parse(retry) - now;
+    return normalize(await readBoundedJson(response, 4 * 1024 * 1024), now);
+  } catch {
+    const error = new Error("Network source unavailable");
+    if (Number.isFinite(wait) && wait > 0) error.wait = wait;
     throw error;
   }
-  if (!response.headers.get("content-type")?.includes("application/json") || !response.body)
-    throw new Error("Invalid feed");
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > 4 * 1024 * 1024) throw new Error("Oversized feed");
-    chunks.push(chunk);
-  }
-  return normalize(JSON.parse(Buffer.concat(chunks).toString("utf8")), now);
 }
 
 // Refreshes run on the server clock. A visitor can only read the cache.
 // Deliberately allow height changes during chain reorganizations.
 export function createCollector(request = fetch, clock = Date.now, initial = null) {
-  let cached = initial;
+  let cached = initial === null ? null : readSnapshot(initial, clock());
   let failures = 0;
   async function update() {
     try {
@@ -212,9 +206,13 @@ async function publish(target, data) {
 }
 
 // For static hosts, publish a small JSON file independently of page views.
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const watch = process.argv.includes("--watch");
-  if (!watch) {
+async function main(args) {
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--watch")) {
+    console.error("Usage: node scripts/network.mjs [--watch]");
+    process.exitCode = 1;
+    return;
+  }
+  if (!args.length) {
     const data = await fetchNetwork();
     await publish(resolve("public/network/summary.json"), data);
     console.log(
@@ -225,16 +223,23 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     const feed = createCollector();
     const preview = process.env.QUANTUMLENS_PREVIEW_PORT;
-    if (preview && !/^\d{1,5}$/.test(preview)) throw new Error("Invalid preview port");
+    if (
+      preview !== undefined &&
+      (!/^\d{1,5}$/.test(preview) || Number(preview) < 1 || Number(preview) > 65535)
+    )
+      throw new Error("Invalid preview port");
     for (;;) {
       // An optional local preview owns the lifetime of this helper.
       if (preview) {
         try {
-          await fetch(`http://127.0.0.1:${Number(preview)}/network/`, {
+          const response = await fetch(`http://127.0.0.1:${Number(preview)}/network/`, {
             method: "HEAD",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
             redirect: "error",
             signal: AbortSignal.timeout(5000),
           });
+          if (!response.ok) break;
         } catch {
           break;
         }
@@ -247,5 +252,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       await delay(wait);
     }
+  }
+}
+
+if (import.meta.main) {
+  try {
+    await main(process.argv.slice(2));
+  } catch {
+    console.error(
+      "Could not update the public network summary. Check the source and output directory.",
+    );
+    process.exitCode = 1;
   }
 }

@@ -5,18 +5,18 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectSite, StageError } from "../apps/web/scripts/deployment.mjs";
 import { createPreviewServer } from "../apps/web/scripts/serve.mjs";
-import { verifyHost } from "../apps/web/scripts/verify-host.mjs";
+import { verifyPreview } from "../apps/web/scripts/verify-host.mjs";
 
 const output = fileURLToPath(new URL("../apps/web/out", import.meta.url));
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
 
-async function verifyCopy(source, site) {
+async function verifyCopy(inventory, site) {
   const server = await createPreviewServer({ directory: site });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
-    return await verifyHost(base, { directory: source });
+    return await verifyPreview(base, inventory);
   } catch {
     throw new StageError("Staged preview failed verification. Run pnpm check:preview.");
   } finally {
@@ -42,7 +42,7 @@ export async function stageSite({ source = output, destination = dist } = {}) {
       inventory.push(`${createHash("sha256").update(bytes).digest("hex")}  site/${path}\n`);
     }
     if (data) await writeFile(join(site, "network/summary.json"), data, { flag: "wx" });
-    const verified = await verifyCopy(source, site);
+    const verified = await verifyCopy({ files, data }, site);
     // The local HTTP preview intentionally does not serve deployment metadata.
     if (
       verified !== files.size - 1 ||

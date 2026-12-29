@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readSnapshot } from "../lib/network.ts";
+import { maxSnapshotBytes, readSnapshot } from "../lib/network.ts";
 import { collectSite, StageError } from "./deployment.mjs";
 
-const output = fileURLToPath(new URL("../out/", import.meta.url));
+const output = fileURLToPath(new URL("../out", import.meta.url));
 const pages = [
   "/",
   "/simulator/",
@@ -55,49 +54,6 @@ function requireCheck(ok, reason) {
   if (!ok) throw new CheckError(reason);
 }
 
-// Derive URLs only from regular files in the local build. Never follow links or
-// interpret deployment rules, encoded path segments, or a collector's temporary file.
-async function localInventory(directory) {
-  const paths = [];
-  async function visit(parent) {
-    const entries = await readdir(join(directory, parent), { withFileTypes: true }).catch(() => {
-      throw new Error("Cannot read local export. Run pnpm build first.");
-    });
-    for (const entry of entries) {
-      const path = `${parent}/${entry.name}`;
-      requireCheck(/^[\w~-][\w~.-]*$/.test(entry.name), "Unexpected local export name");
-      if (entry.isDirectory()) {
-        await visit(path);
-        continue;
-      }
-      requireCheck(entry.isFile(), "Unexpected local export entry");
-      if (path === "/_headers" || /^\/network\/summary\.json\.\d+\.tmp$/.test(path)) continue;
-      requireCheck(path === summary || types[extname(path)], "Unsupported local export file type");
-      paths.push(path.replace(/\/index\.html$/, "/"));
-    }
-  }
-  await visit("");
-  // Keep the required pages and checksum checks even if the build is incomplete.
-  return new Set([...pages, offline, checksum, ...paths.sort()]);
-}
-
-// Only known deployment paths may leave this machine. Freeze the reviewed list
-// and its bytes together so a later directory change cannot add a request.
-async function reviewedExport(directory) {
-  try {
-    const { files, data } = await collectSite(directory);
-    const paths = new Set([...pages, offline, checksum]);
-    for (const name of files.keys()) {
-      if (name !== "_headers") paths.add(`/${name}`.replace(/\/index\.html$/, "/"));
-    }
-    if (data) paths.add(summary);
-    return { paths, files };
-  } catch (error) {
-    if (error instanceof StageError) throw error;
-    throw new Error("Cannot verify the local deployment inventory.");
-  }
-}
-
 function directives(raw) {
   const policy = new Map();
   for (const directive of raw.split(";")) {
@@ -120,6 +76,28 @@ function checkDocument(path, bytes, scripts) {
     requireCheck(policy.get(rule) === "'none'", `expected CSP ${rule} 'none'`);
   requireCheck(policy.get("connect-src") === connect, "unexpected CSP connect-src");
   requireCheck(policy.get("worker-src") === "blob:", "unexpected CSP worker-src");
+  // The export has no other fetch destinations. A missing asset directive
+  // inherits default-src 'none'. Reject overrides and reporting directives.
+  const local = path === offline;
+  const assets = new Map([
+    ["img-src", local ? "data:" : "'self' data:"],
+    ["font-src", local ? "data:" : "'self'"],
+    ["style-src", local ? "'unsafe-inline'" : "'self' 'unsafe-inline'"],
+  ]);
+  for (const [name, sources] of policy) {
+    if (
+      [
+        "default-src",
+        "base-uri",
+        "form-action",
+        "connect-src",
+        "worker-src",
+        "script-src",
+      ].includes(name)
+    )
+      continue;
+    requireCheck(assets.get(name) === sources, "unexpected CSP directive or asset sources");
+  }
 
   const allowed = new Set(["'wasm-unsafe-eval'"]);
   if (path !== offline) allowed.add("'self'");
@@ -139,6 +117,20 @@ function checkDocument(path, bytes, scripts) {
 
 function checkHeaders(path, headers) {
   requireCheck(!headers.has("set-cookie"), "unexpected cookie");
+  // A CDN can add reporting or speculative fetches without modifying HTML.
+  for (const name of [
+    "nel",
+    "report-to",
+    "reporting-endpoints",
+    "content-security-policy-report-only",
+    "link",
+    "refresh",
+    "speculation-rules",
+    "accept-ch",
+    "critical-ch",
+  ]) {
+    requireCheck(!headers.has(name), `unreviewed response header ${name}`);
+  }
   requireCheck(headers.get("referrer-policy") === "no-referrer", "expected no-referrer");
   requireCheck(headers.get("x-content-type-options") === "nosniff", "expected nosniff");
   requireCheck(
@@ -154,6 +146,7 @@ function checkHeaders(path, headers) {
     "expected no-store",
   );
   const policy = directives(headers.get("content-security-policy") ?? "");
+  requireCheck(!policy.has("report-to") && !policy.has("report-uri"), "unexpected CSP reporting");
   requireCheck(
     policy.get("frame-ancestors") === "'none'",
     "expected HTTP CSP frame-ancestors 'none'",
@@ -175,7 +168,7 @@ async function checkSummary(body) {
   let size = 0;
   for await (const chunk of body) {
     size += chunk.byteLength;
-    requireCheck(size <= 64 * 1024, "network summary too large");
+    requireCheck(size <= maxSnapshotBytes, "network summary too large");
     chunks.push(chunk);
   }
   try {
@@ -222,8 +215,31 @@ export async function verifyHost(
   { directory = output, request = fetch } = {},
 ) {
   const host = origin(base);
-  const reviewed = host.startsWith("https:") ? await reviewedExport(directory) : null;
-  const files = reviewed?.paths ?? (await localInventory(directory));
+  let inventory;
+  try {
+    inventory = await collectSite(resolve(directory));
+  } catch (error) {
+    if (error instanceof StageError) throw error;
+    throw new Error("Cannot verify the local deployment inventory.");
+  }
+  return verifyBytes(host, inventory, request);
+}
+
+// Staging compares the served copy with the exact bytes used for its checksums.
+// Only loopback comparisons can supply their own inventory.
+export function verifyPreview(base, inventory, request = fetch) {
+  const host = origin(base);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(host).hostname))
+    throw new Error("A staged preview requires a loopback host.");
+  return verifyBytes(host, inventory, request);
+}
+
+async function verifyBytes(host, { files: bytesByName, data }, request) {
+  const files = new Set([...pages, offline, checksum]);
+  for (const name of [...bytesByName.keys()].sort()) {
+    if (name !== "_headers") files.add(`/${name}`.replace(/\/index\.html$/, "/"));
+  }
+  if (data) files.add(summary);
   const scripts = new Set(
     [...files].filter((path) => /^\/_next\/static\/chunks\/[\w.-]+\.js$/.test(path)),
   );
@@ -237,9 +253,7 @@ export async function verifyHost(
         continue;
       }
       const target = (path.endsWith("/") ? `${path}index.html` : path).slice(1);
-      const bytes = reviewed
-        ? reviewed.files.get(target)
-        : await readFile(join(directory, target)).catch(() => null);
+      const bytes = bytesByName.get(target);
       requireCheck(bytes, "missing local build file");
       if (path.endsWith("/") || path.endsWith(".html")) checkDocument(path, bytes, scripts);
       if (path === offline) expectedSum = `${digest(bytes, "hex")}  QuantumLens.html\n`;

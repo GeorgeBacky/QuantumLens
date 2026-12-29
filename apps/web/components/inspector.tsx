@@ -282,7 +282,9 @@ function Scope() {
             <h3>Local inspection</h3>
             <p>
               A QR image stays on this device.{" "}
-              <span id="qr-format">Choose a PNG or JPEG up to 6 MB with one public address.</span>{" "}
+              <span id="qr-format">
+                Choose a PNG or JPEG up to 6 MB and 16,777,216 pixels with one public address.
+              </span>{" "}
               The check clears the address field on success. Your clipboard may still hold a copy.
             </p>
           </div>
@@ -377,7 +379,7 @@ export function Inspector({
         } else {
           setError({
             message: file
-              ? "Use a PNG or JPEG up to 6 MB with one public Zcash address only. You can also paste the address."
+              ? "Use a PNG or JPEG up to 6 MB and 16,777,216 pixels with one public Zcash address only. Try cropping to the QR code or paste the address."
               : result.type === "error"
                 ? "Local inspection couldn’t run. Check that your browser allows WebAssembly and workers."
                 : "Invalid or unsupported address. Copy the full Zcash address and try again.",
@@ -416,7 +418,12 @@ export function Inspector({
               <span>inspector.</span>
             </h1>
             <p>Check which payments a Zcash address accepts and what the blockchain would show.</p>
-            <div className="inspect-entry">
+            {/* WebKit needs autocomplete off on the owning form to forget entries on Back. */}
+            <form
+              className="inspect-entry"
+              autoComplete="off"
+              onSubmit={(event) => event.preventDefault()}
+            >
               <div className="inspect-label">
                 <label htmlFor="address">Recipient address</label>
                 {!input && (
@@ -507,7 +514,7 @@ export function Inspector({
                   </Button>
                 )}
               </div>
-            </div>
+            </form>
           </div>
           <HeroArt model="lens">
             <ScanArt />

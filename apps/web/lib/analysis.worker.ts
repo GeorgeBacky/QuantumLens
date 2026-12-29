@@ -96,7 +96,10 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
     }
   } catch (error) {
     // Never log, echo or serialize raw errors or inputs across the boundary.
-    result = { type: "error", reason: error instanceof RangeError ? "amount" : "engine" };
+    result = {
+      type: "error",
+      reason: data.type === "simulate" && error instanceof RangeError ? "amount" : "engine",
+    };
   }
   self.postMessage(result);
 };

@@ -205,7 +205,7 @@ export function ProposalLab({
   }
   return (
     <section className="lab" aria-label="Payment details">
-      <div className="lab-form">
+      <form className="lab-form" autoComplete="off" onSubmit={(event) => event.preventDefault()}>
         <h3>
           <GitCompareArrows size={21} /> Payment details
         </h3>
@@ -294,7 +294,7 @@ export function ProposalLab({
             <RotateCcw size={15} /> Reset
           </Button>
         </div>
-      </div>
+      </form>
       <div className="lab-output" aria-live="polite" aria-busy={current === undefined}>
         {current ? (
           <Output current={current} other={other} summary={summary} />

@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
-import { readSnapshot } from "../lib/network.ts";
+import { maxSnapshotBytes, readSnapshot } from "../lib/network.ts";
 
 const headers = new URL("../public/_headers", import.meta.url);
 const summary = "network/summary.json";
@@ -37,13 +37,15 @@ async function listFiles(source) {
   return files;
 }
 
-async function snapshot(path) {
+export async function publishedSnapshot(source) {
+  const path = join(source, summary);
+  if (!(await lstat(join(source, "network"))).isDirectory() || !(await lstat(path)).isFile())
+    throw new StageError("Expected a regular network summary.");
   // The range is inclusive. Read at most one byte past the dashboard limit.
-  const limit = 64 * 1024;
-  const bytes = await buffer(createReadStream(path, { end: limit }));
-  if (bytes.length > limit) throw new StageError("Network summary too large.");
+  const bytes = await buffer(createReadStream(path, { end: maxSnapshotBytes }));
+  if (bytes.length > maxSnapshotBytes) throw new StageError("Network summary too large.");
   try {
-    return JSON.stringify(readSnapshot(JSON.parse(bytes.toString("utf8"))));
+    return readSnapshot(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
   } catch {
     throw new StageError("Invalid network summary.");
   }
@@ -51,7 +53,7 @@ async function snapshot(path) {
 
 // Only known page outputs and assets reachable from those pages belong in a release.
 // Check the generated names as well as the references, without executing build code.
-export async function collectSite(source) {
+export async function collectSite(source, { includeSnapshot = true } = {}) {
   const remaining = await listFiles(source);
   const expected = new Set([
     "_headers",
@@ -105,5 +107,6 @@ export async function collectSite(source) {
   }
   const bundled = remaining.delete(summary);
   if (remaining.size) throw new StageError("Unexpected files in the export. Review the build.");
-  return { files, data: bundled ? await snapshot(join(source, summary)) : null };
+  const data = bundled && includeSnapshot ? JSON.stringify(await publishedSnapshot(source)) : null;
+  return { files, data };
 }

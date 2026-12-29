@@ -184,9 +184,24 @@ test("invalid or oversized snapshots, missing lazy assets and changed header rul
   await assert.rejects(readdir(destination), { code: "ENOENT" });
 });
 
-test("the HTTPS checker requests only the reviewed site even if a file appears during verification", async (t) => {
+test("the production preview serves only its reviewed static inventory", async (t) => {
   const { source: directory, save } = await fixture(t);
   const server = await createPreviewServer({ directory });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${base}/inspector/`)).status, 200);
+  await save("wallet/notes.txt", "fictional notes");
+  assert.equal((await fetch(`${base}/wallet/`)).status, 503);
+  assert.equal((await fetch(`${base}/wallet/notes.txt`)).status, 404);
+  await assert.rejects(createPreviewServer({ directory }), /unexpected files/i);
+});
+
+test("the HTTPS checker requests only the reviewed site even if a file appears during verification", async (t) => {
+  const { source: directory, save, stage } = await fixture(t);
+  const { run } = await stage();
+  const server = await createPreviewServer({ directory: join(run, "site") });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
@@ -201,6 +216,20 @@ test("the HTTPS checker requests only the reviewed site even if a file appears d
   assert.equal(await verifyHost("https://preview.invalid", { directory, request }), 59);
   assert.equal(paths.length, 59);
   assert.ok(!paths.includes("/wallet/private-note.txt"));
+});
+
+test("custom loopback builds use the release inventory before any requests", async (t) => {
+  const { source: directory, save } = await fixture(t);
+  let requests = 0;
+  const check = () => verifyHost("http://127.0.0.1:3000", { directory, request: () => requests++ });
+  for (const path of ["notes.txt", ".private-example.css", "private-example%23.css", "other.bin"]) {
+    await save(path, "unexpected");
+    await assert.rejects(check(), /unexpected files/i);
+    await rm(join(directory, path));
+  }
+  await symlink(join(directory, "guide"), join(directory, "linked"), "junction");
+  await assert.rejects(check(), /links/i);
+  assert.equal(requests, 0);
 });
 
 test("the HTTPS verifier checks the deployment inventory before using any filenames", async (t) => {

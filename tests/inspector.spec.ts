@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import QRCode from "qrcode";
 
 // zcash_address test vectors, never real user data.
 const unified =
@@ -76,6 +77,115 @@ test("an unreadable QR image can be dismissed without retaining a previous resul
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   await expect(button(page, "Try an example")).toBeEnabled();
   await expect(page.getByRole("region", { name: "Transparent address" })).toHaveCount(0);
+});
+
+test("QR dimensions are checked before the browser decodes pixels", { tag: "@beta" }, async ({
+  page,
+}) => {
+  await page.goto("/inspector/");
+  await expect(page.getByLabel("Read QR image")).toBeEnabled();
+  const decodes = await page.evaluateHandle(() => {
+    const calls = { count: 0 };
+    window.createImageBitmap = async () => {
+      calls.count++;
+      throw new Error("Synthetic decoder");
+    };
+    return calls;
+  });
+  // Header fragments only. Both describe 4097 × 4096 pixels.
+  const png = Buffer.from("89504e470d0a1a0a0000000d494844520000100100001000", "hex");
+  const jpeg = Buffer.from("ffd8ffe000040000ffc2000b081000100101011100", "hex");
+  for (const [mimeType, buffer] of [
+    ["image/png", png],
+    ["image/jpeg", jpeg],
+    ["image/jpeg", await QRCode.toBuffer("example")],
+  ] as const) {
+    await page.getByLabel("Read QR image").setInputFiles({
+      name: "example-qr",
+      mimeType,
+      buffer,
+    });
+    await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await button(page, "Start over").click();
+  }
+  expect(await decodes.evaluate((calls) => calls.count)).toBe(0);
+});
+
+test("a local JPEG QR returns only the address classification", { tag: "@beta" }, async ({
+  page,
+  context,
+}) => {
+  await page.goto("/inspector/");
+  await expect(page.getByLabel("Read QR image")).toBeEnabled();
+  await context.setOffline(true);
+  const jpeg = await page.evaluate(
+    async (source) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d")?.drawImage(image, 0, 0);
+      return canvas.toDataURL("image/jpeg", 0.95);
+    },
+    await QRCode.toDataURL(unified, { scale: 6 }),
+  );
+  const file = page.getByLabel("Read QR image");
+  await file.setInputFiles({
+    name: "example-qr.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(jpeg.slice(jpeg.indexOf(",") + 1), "base64"),
+  });
+  await expect(page.getByText("Address cleared", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Unified address" })).toBeFocused();
+  await expect(input(page)).toHaveValue("");
+  await expect(file).toHaveValue("");
+  await expect(page.getByRole("main")).not.toContainText(unified);
+  expect(page.url()).not.toContain(unified);
+});
+
+test("leaving the inspector during a QR file read cancels the pending decode", {
+  tag: "@beta",
+}, async ({ page }) => {
+  await page.goto("/inspector/");
+  const leave = button(page, "Open simulator");
+  await expect(leave).toBeEnabled();
+  await expect(page.getByLabel("Read QR image")).toBeEnabled();
+  const read = await page.evaluateHandle(() => {
+    const result = { started: false, decoded: false, resume: () => {} };
+    const held = new Promise<void>((resolve) => {
+      result.resume = resolve;
+    });
+    const original = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      Blob.prototype.arrayBuffer = original;
+      const bytes = await original.call(this);
+      result.started = true;
+      await held;
+      return bytes;
+    };
+    window.createImageBitmap = async () => {
+      result.decoded = true;
+      throw new Error("Unexpected decode");
+    };
+    return result;
+  });
+  await page.getByLabel("Read QR image").setInputFiles({
+    name: "example.png",
+    mimeType: "image/png",
+    buffer: await QRCode.toBuffer("example"),
+  });
+  await expect.poll(() => read.evaluate((state) => state.started)).toBe(true);
+  await leave.click();
+  await expect(page.getByLabel("Amount (optional)")).toBeEnabled();
+  await read.evaluate(async (state) => {
+    state.resume();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  expect(await read.evaluate((state) => state.decoded)).toBe(false);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 });
 
 test("a Unified Address offers a live comparison and hands off only the selected types", async ({

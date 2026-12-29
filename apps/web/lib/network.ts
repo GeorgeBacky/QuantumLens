@@ -9,6 +9,7 @@ const delta = z.nullable(z.number().check(z.gte(-21000000), z.lte(21000000)));
 const time = z.int().check(z.gte(1477612800000), z.lt(8640000000000000));
 export const utcDay = 86400000;
 export const maxAge = 6 * 60000;
+export const maxSnapshotBytes = 64 * 1024;
 export const poolNames = ["ironwood", "sapling", "orchard", "sprout"] as const;
 const shape = z.strictObject({
   observedAt: time,
@@ -57,7 +58,10 @@ const shape = z.strictObject({
 });
 export type Snapshot = z.infer<typeof shape>;
 export function readSnapshot(input: unknown, now = Date.now()): Snapshot {
-  const data = shape.parse(input);
+  const parsed = shape.safeParse(input);
+  // Schema diagnostics can include upstream property names.
+  if (!parsed.success) throw new Error("Invalid network summary");
+  const data = parsed.data;
   const sum = poolNames.reduce((n, k) => n + data.pools[k], 0);
   const midnight = Math.floor(data.observedAt / utcDay) * utcDay;
   if (
@@ -89,4 +93,45 @@ export function readSnapshot(input: unknown, now = Date.now()): Snapshot {
   )
     throw new Error("Inconsistent network summary");
   return data;
+}
+
+// Bound the decoded stream even when Content-Length is absent or compressed.
+export async function readBoundedJson(
+  response: Response,
+  limit: number,
+  allowPlainText = false,
+): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Missing network response");
+  try {
+    const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (
+      response.status !== 200 ||
+      (type !== "application/json" && !(allowPlainText && type === "text/plain"))
+    )
+      throw new Error();
+    const bytes = new Uint8Array(limit);
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > limit) throw new Error();
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
+  } catch {
+    await reader.cancel().catch(() => {});
+    throw new Error("Invalid network response");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function readSnapshotResponse(
+  response: Response,
+  now = Date.now(),
+): Promise<Snapshot> {
+  // Some static previews serve the same-origin JSON file as plain text.
+  return readSnapshot(await readBoundedJson(response, maxSnapshotBytes, true), now);
 }

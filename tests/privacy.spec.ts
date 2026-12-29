@@ -5,6 +5,41 @@ import { expect, type Page, test } from "@playwright/test";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const amount = (page: Page) => page.getByLabel("Amount (optional)");
 
+for (const [tool, label, value, initial] of [
+  ["inspector", "Recipient address", "synthetic-recipient", ""],
+  ["readiness", "Sync complete", "yes", "unknown"],
+  ["developers", "Source 1", "transparent", "sapling"],
+] as const) {
+  test(`Back keeps previous ${tool} input out of the page before hydration`, {
+    tag: "@beta",
+  }, async ({ page }) => {
+    await page.goto(`/${tool}/`);
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toBeEnabled();
+    if (tool === "inspector") await field.fill(value);
+    else await field.selectOption(value);
+    await expect(field).toHaveValue(value);
+    await page.getByRole("link", { name: "QuantumLens home" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+
+    // WebKit can restore old controls into static HTML before React can clear them.
+    const scripts = Promise.withResolvers<void>();
+    await page.route("**/_next/static/**/*.js", async (route) => {
+      await scripts.promise;
+      await route.continue();
+    });
+    try {
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await expect(field).toBeDisabled();
+      expect(await field.inputValue()).toBe(initial);
+    } finally {
+      scripts.resolve();
+    }
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue(initial);
+  });
+}
+
 test("privacy is a public page with an offline test that does not save user data", async ({
   page,
   context,

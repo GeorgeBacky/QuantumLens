@@ -99,7 +99,7 @@ function Checklist() {
   const issues = result?.input === checks ? result.issues : undefined;
   return (
     <div className="lab resource-check">
-      <div className="lab-form">
+      <form className="lab-form" autoComplete="off" onSubmit={(event) => event.preventDefault()}>
         <h3>
           <Wallet size={21} />
           Your wallet
@@ -136,7 +136,7 @@ function Checklist() {
             <RotateCcw size={15} /> Reset checks
           </Button>
         </div>
-      </div>
+      </form>
       <section id="check-next" tabIndex={-1} aria-labelledby="check-heading" className="lab-output">
         <h3 id="check-heading">What to check next</h3>
         <div role="status" aria-atomic="true">

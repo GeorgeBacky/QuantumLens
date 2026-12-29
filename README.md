@@ -96,7 +96,7 @@ The page reads the [connect-src directive](https://developer.mozilla.org/en-US/d
 
 Choose **Compare payment options** below the simulator. The comparison works on a separate copy of the input types. Add recipients and change, select funding pools and hold a reference constant. These temporary edits are discarded when the comparison closes. A change to either endpoint restarts it. The offline file includes both `#developers` and `#readiness`.
 
-The inspector reads a single public address from a local PNG or JPEG up to 6 MB using jsQR. It discards the file selection and never opens a payment link. The browser decodes pixels into a detached canvas. A worker decodes the QR and checks the address. Only decoded classifications return to the page.
+The inspector accepts one public address in a PNG or JPEG up to 6 MiB and 16,777,216 pixels. It checks declared dimensions before decoding, clears the file selection and never opens a payment link. The browser scales the image on a detached canvas to a longest edge of at most 1,400 pixels. A worker runs jsQR and checks the address. Only the classification returns to the page. Crop large photos to the QR code before choosing the file.
 
 The readiness page includes manual questions, a dated public wallet compatibility snapshot and an editable example for moving between pools. The browser never queries a node. Operators with a local Zebra mainnet RPC endpoint can run `pnpm monitor 8232 --once`, substituting the configured local port. Omit `--once` to observe it every 30 seconds. This optional CLI sends only [getblockchaininfo](https://docs.rs/zebra-rpc/latest/src/zebra_rpc/methods.rs.html) to IPv4 loopback, refuses redirects and displays selected public heights. Node observations can be stale.
 
@@ -145,6 +145,8 @@ pnpm test:ux
 ```
 
 The verification command runs Biome, strict type checking, native Rust tests, Vitest against the built SDK, a production build and Chromium tests. Browser checks use published address vectors and example amounts. They exercise offline operation, public visibility warnings, state reset, keyboard controls, responsive layouts, WebGL and the SVG fallback.
+
+See [security checks for a candidate build](SECURITY.md#candidate-checks) for dependency, delivery and privacy checks. Use synthetic data for every rehearsal.
 
 ## Static preview and release checks
 

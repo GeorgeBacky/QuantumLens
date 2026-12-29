@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { maxAge, readSnapshot, type Snapshot } from "@/lib/network";
+import { maxAge, readSnapshotResponse, type Snapshot } from "@/lib/network";
 
 export function useNetworkFeed() {
   const [snapshot, show] = useState<Snapshot>();
@@ -29,9 +29,7 @@ export function useNetworkFeed() {
         redirect: "error",
         signal: controller.signal,
       });
-      const type = response.headers.get("content-type")?.split(";")[0]?.trim();
-      if (!response.ok || (type !== "application/json" && type !== "text/plain")) throw new Error();
-      const next = readSnapshot(await response.json());
+      const next = await readSnapshotResponse(response);
       if (controller.signal.aborted || request.current !== controller) return;
       if (previous.current && next.observedAt < previous.current.observedAt) throw new Error();
       previous.current = next;

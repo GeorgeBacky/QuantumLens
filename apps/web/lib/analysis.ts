@@ -13,6 +13,7 @@ import type {
 } from "@quantumlens/core";
 import { maxBytes } from "@/generated/wallet-example";
 import { source } from "@/generated/worker";
+import { prepareImage } from "./qr-image";
 
 export type AnalysisRequest =
   | { type: "previewRace" }
@@ -28,33 +29,6 @@ export type WorkerRequest =
   | Exclude<AnalysisRequest, { type: "qr" | "summaryFile" }>
   | { type: "qr"; image: ImageData }
   | { type: "summaryFile"; content: ArrayBuffer };
-async function prepareImage(file: File) {
-  if (file.size > 6 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(file.type)) return null;
-  const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (
-    !(header[0] === 137 && header[1] === 80 && header[2] === 78 && header[3] === 71) &&
-    !(header[0] === 255 && header[1] === 216 && header[2] === 255)
-  )
-    return null;
-  const bitmap = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
-    const width = Math.round(bitmap.width * scale);
-    const height = Math.round(bitmap.height * scale);
-    if (!width || !height) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    return ctx.getImageData(0, 0, width, height);
-  } finally {
-    bitmap.close();
-  }
-}
 
 export type AnalysisResult =
   | { type: "previewRace"; previous: "hidden"; current: "public" }
@@ -72,33 +46,47 @@ export function analyze(request: AnalysisRequest, done: (result: AnalysisResult)
   let worker: Worker | undefined;
   let url: string | undefined;
   let timeout: ReturnType<typeof setTimeout>;
-  let closed = false;
+  let callback: typeof done | undefined = done;
   function dispose() {
-    closed = true;
+    if (!callback) return;
+    callback = undefined;
     clearTimeout(timeout);
-    worker?.terminate();
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
+      worker.terminate();
+      worker = undefined;
+    }
     if (url) URL.revokeObjectURL(url);
     url = undefined;
   }
   function finish(result: AnalysisResult) {
-    if (closed) return;
+    const notify = callback;
     dispose();
-    done(result);
+    notify?.(result);
   }
   const fail = () => finish({ type: "error", reason: "engine" });
-  try {
+  // File validation and cancellation both precede worker creation.
+  function send(data: WorkerRequest, transfer: Transferable[] = []) {
+    if (!callback) return;
     url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     worker = new Worker(url);
-    timeout = setTimeout(fail, 10000);
     worker.onmessage = ({ data }: MessageEvent<AnalysisResult>) => finish(data);
-    worker.onerror = fail;
+    worker.onerror = (event) => {
+      event.preventDefault();
+      fail();
+    };
     worker.onmessageerror = fail;
+    worker.postMessage(data, transfer);
+  }
+  try {
+    timeout = setTimeout(fail, 10000);
     if (request.type === "qr") {
-      prepareImage(request.file)
+      prepareImage(request.file, () => !callback)
         .then((image) => {
-          if (closed) return;
           if (!image) return fail();
-          worker?.postMessage({ type: "qr", image } satisfies WorkerRequest, [image.data.buffer]);
+          send({ type: "qr", image }, [image.data.buffer]);
         })
         .catch(fail);
     } else if (request.type === "summaryFile") {
@@ -109,13 +97,11 @@ export function analyze(request: AnalysisRequest, done: (result: AnalysisResult)
         request.content
           .arrayBuffer()
           .then((content) => {
-            if (!closed)
-              worker?.postMessage({ type: "summaryFile", content } satisfies WorkerRequest, [
-                content,
-              ]);
+            if (content.byteLength > maxBytes) return finish({ type: "invalidSummary" });
+            send({ type: "summaryFile", content }, [content]);
           })
           .catch(fail);
-    } else worker.postMessage(request);
+    } else send(request);
   } catch {
     fail();
   }
