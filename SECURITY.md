@@ -14,6 +14,7 @@ QuantumLens is an unaudited local preview for mainnet privacy education. It does
 - The public dashboard alone uses `connect-src 'self'` in the export. Its same-origin summary request omits credentials and the referrer. The website host can see the visitor's IP, page requests and refresh times. External source links require an explicit click. The offline edition has no dashboard or network updater.
 - Live mode makes scheduled requests to a fixed ZecStats.org URL, independent of visits. Upstream requests expose the server's IP and a project user agent. The collector forwards no visitor headers, parameters or request body. It validates and selects public fields only. Treat upstream data as untrusted and potentially delayed. Use the private simulator independently of the dashboard.
 - A wallet must recompute its preview on every proposal change and discard stale results on errors. Verify the proposed transaction inside the wallet. Do not use any output as signing authorization.
+- For indexed wallet previews, supply disposable payment indices and pool categories only. Rebuild on every display change. The adapter must be trusted, preserve recipient order, and stop its worker on cancellation. The SDK can check the mapping and reply shape but cannot confirm the source wallet's choices or detect every incorrect result from a custom adapter. Keep unsupported plans out of a single-transaction report.
 
 ## Candidate checks
 

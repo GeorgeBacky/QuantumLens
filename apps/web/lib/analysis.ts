@@ -17,6 +17,7 @@ import { prepareImage } from "./qr-image";
 
 export type AnalysisRequest =
   | { type: "previewRace" }
+  | { type: "walletOrder"; first: 9 | 2 }
   | { type: "qr"; file: File }
   | { type: "proposal"; summary: Proposal }
   | { type: "migration"; scenario: MigrationInput }
@@ -30,8 +31,11 @@ export type WorkerRequest =
   | { type: "qr"; image: ImageData }
   | { type: "summaryFile"; content: ArrayBuffer };
 
+export type WalletOrderRow = { index: 9 | 2; address: "hidden" | "public" };
+
 export type AnalysisResult =
   | { type: "previewRace"; previous: "hidden"; current: "public" }
+  | { type: "walletOrder"; rows: WalletOrderRow[] }
   | { type: "assessment"; assessment: Assessment }
   | { type: "migration"; result: MigrationResult }
   | { type: "checks"; issues: Check[] }

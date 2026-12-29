@@ -63,11 +63,19 @@ jobs:
       - run: pnpm stage:site
       - name: Verify the archive outside the workspace
         run: |
-          cd "$RUNNER_TEMP"
-          mkdir consumer && cd consumer
+          consumer=$(mktemp -d "$RUNNER_TEMP/quantumlens-consumer.XXXXXXXX")
+          cd "$consumer"
           npm init -y
           npm install --ignore-scripts --no-audit "$GITHUB_WORKSPACE"/dist/release/quantumlens-core-*.tgz
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
           node node_modules/@quantumlens/core/examples/migration.mjs
           node node_modules/@quantumlens/core/examples/preview.mjs
+          node node_modules/@quantumlens/core/examples/wallet-preview.mjs
+          # Only the compiler comes from the workspace. Resolve both public entry
+          # points from the installed archive, without a workspace tsconfig.
+          cp "$GITHUB_WORKSPACE/tests/consumer.mts" .
+          tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
+          flags=(--strict --noEmit --noUncheckedIndexedAccess --target ES2022 --lib ES2022,DOM --typeRoots ./node_modules/@types)
+          node "$tsc" "${flags[@]}" --module NodeNext --moduleResolution NodeNext consumer.mts
+          node "$tsc" "${flags[@]}" --module ESNext --moduleResolution Bundler consumer.mts

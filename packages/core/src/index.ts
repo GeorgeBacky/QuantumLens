@@ -195,13 +195,36 @@ export type ProposalPreviewState =
   | { kind: "ready"; assessment: Assessment }
   | { kind: "error"; reason: "input" | "engine" };
 
-export type ProposalPreview = {
+type DraftPreview<Input, State> = {
   /** A snapshot. Read it again after every edit or completion. */
-  readonly state: ProposalPreviewState;
+  readonly state: State;
   /** Invalidate first, before building the new summary. The returned function is single use. */
-  edit(): (summary: Proposal) => Promise<void>;
+  edit(): (summary: Input) => Promise<void>;
   clear(): void;
 };
+
+export type ProposalPreview = DraftPreview<Proposal, ProposalPreviewState>;
+
+/** Payment indices are local positions in this draft, never wallet or transaction identifiers. */
+export type WalletPlan = {
+  network: "mainnet";
+  steps: readonly (
+    | { kind: "linked" | "internal" }
+    | {
+        kind: "payment";
+        inputs: readonly Pool[];
+        displayOrder: readonly number[];
+        payments: readonly { index: number; pool: Pool }[];
+        change: readonly { pool: Pool; ephemeral: boolean }[];
+      }
+  )[];
+};
+type Unsupported = {
+  kind: "unsupported";
+  reason: "multiStep" | "linked" | "internal" | "ephemeral";
+};
+export type WalletPreviewState = ProposalPreviewState | Unsupported;
+export type WalletPreview = DraftPreview<WalletPlan, WalletPreviewState>;
 
 // An adapter should only receive plain pool lists. Check non-enumerable and symbol
 // keys, array properties, holes and accessors before schema validation and copying.
@@ -213,7 +236,7 @@ function exactFields(value: object, shape: object) {
   );
 }
 
-function denseList(values: unknown[]) {
+function denseList(values: readonly unknown[]) {
   if (!Array.isArray(values) || values.length > maxClasses) return false;
   if (Reflect.ownKeys(values).length !== values.length + 1) return false;
   for (let i = 0; i < values.length; i++) {
@@ -223,53 +246,154 @@ function denseList(values: unknown[]) {
 }
 
 function previewInput(input: Proposal): Proposal | null {
-  try {
-    if (
-      !exactFields(input, proposal.shape) ||
-      !denseList(input.inputs) ||
-      !denseList(input.recipients) ||
-      !denseList(input.change)
-    )
-      return null;
-    const parsed = proposal.safeParse(input);
-    return parsed.success ? parsed.data : null;
-  } catch {
+  if (
+    !exactFields(input, proposal.shape) ||
+    !denseList(input.inputs) ||
+    !denseList(input.recipients) ||
+    !denseList(input.change)
+  )
     return null;
+  const parsed = proposal.safeParse(input);
+  return parsed.success ? parsed.data : null;
+}
+
+const index = z.int().check(z.gte(0));
+const paymentPool = z.strictObject({ index, pool });
+const changePool = z.strictObject({ pool, ephemeral: z.boolean() });
+const paymentStep = z.strictObject({
+  kind: z.literal("payment"),
+  inputs: list,
+  displayOrder: z.array(index).check(z.minLength(1), z.maxLength(maxClasses)),
+  payments: z.array(paymentPool).check(z.minLength(1), z.maxLength(maxClasses)),
+  change: z.array(changePool).check(z.maxLength(maxClasses)),
+});
+
+// Keep indices and step metadata inside the wallet. Only normalized, ordered pool lists
+// reach the engine. A missing payment must never shift another recipient's result.
+function walletInput(input: WalletPlan): Proposal | Unsupported | null {
+  if (!exactFields(input, { network: 0, steps: 0 }) || input.network !== "mainnet") return null;
+  const steps = input.steps;
+  if (!Array.isArray(steps) || !steps.length) return null;
+  if (steps.length > 1) return { kind: "unsupported", reason: "multiStep" };
+  if (!denseList(steps)) return null;
+  const step = input.steps[0];
+  if (!step || !Object.getOwnPropertyDescriptor(step, "kind")?.value) return null;
+  if (step.kind !== "payment") {
+    if (!exactFields(step, { kind: 0 }) || (step.kind !== "linked" && step.kind !== "internal"))
+      return null;
+    return { kind: "unsupported", reason: step.kind };
   }
+  if (
+    !exactFields(step, paymentStep.shape) ||
+    !denseList(step.inputs) ||
+    !denseList(step.displayOrder) ||
+    !denseList(step.payments) ||
+    !denseList(step.change) ||
+    !step.payments.every((item) => exactFields(item, paymentPool.shape)) ||
+    !step.change.every((item) => exactFields(item, changePool.shape))
+  )
+    return null;
+
+  const parsed = paymentStep.safeParse(step);
+  if (!parsed.success) return null;
+  const { inputs, payments, displayOrder, change } = parsed.data;
+  if (displayOrder.length !== payments.length) return null;
+  const mapping = new Map(payments.map(({ index, pool }) => [index, pool]));
+  if (mapping.size !== payments.length) return null;
+  const recipients: Pool[] = [];
+  for (const id of displayOrder) {
+    const destination = mapping.get(id);
+    if (!destination) return null;
+    mapping.delete(id);
+    recipients.push(destination);
+  }
+  if (change.some((item) => item.ephemeral)) return { kind: "unsupported", reason: "ephemeral" };
+  return { inputs, recipients, change: change.map((item) => item.pool) };
 }
 
 /** One local draft. Supply a trusted worker adapter to run the same assessment asynchronously. */
 export function createProposalPreview(
   assess: (summary: Proposal) => Assessment | Promise<Assessment> = assessProposal,
 ): ProposalPreview {
-  let state: ProposalPreviewState = { kind: "idle" };
+  return createDraft<Proposal, never>(previewInput, (summary) => assess(summary));
+}
+
+/** Review a single independent payment in wallet display order. Stop the worker on abort. */
+export function createWalletPreview(
+  assess: (
+    summary: Proposal,
+    signal: AbortSignal,
+  ) => Assessment | Promise<Assessment> = assessProposal,
+): WalletPreview {
+  return createDraft<WalletPlan, Unsupported>(walletInput, (summary, onCancel) => {
+    const controller = new AbortController();
+    const cancelled = new Promise<null>((resolve) => {
+      onCancel(() => {
+        resolve(null);
+        controller.abort();
+      });
+    });
+    // Terminating a worker can leave its promise unsettled. Release the caller anyway.
+    return Promise.race([assess(summary, controller.signal), cancelled]);
+  });
+}
+
+function createDraft<Input, Skip extends Unsupported>(
+  prepare: (input: Input) => Proposal | Skip | null,
+  assess: (
+    summary: Proposal,
+    onCancel: (cancel: () => void) => void,
+  ) => Assessment | Promise<Assessment | null>,
+): DraftPreview<Input, ProposalPreviewState | Skip> {
+  let state: ProposalPreviewState | Skip = { kind: "idle" };
+  let cancel: (() => void) | undefined;
+  function invalidate(next: ProposalPreviewState) {
+    const stop = cancel;
+    cancel = undefined;
+    state = next;
+    // Abort listeners can themselves clear or start another edit.
+    stop?.();
+  }
   return {
     get state() {
       return structuredClone(state);
     },
     clear() {
-      state = { kind: "idle" };
+      invalidate({ kind: "idle" });
     },
     edit() {
       // State identity, independent of the pool names, binds each review to its edit.
       const editing = { kind: "editing" } as const;
-      state = editing;
+      invalidate(editing);
       return async (input) => {
         if (state !== editing) return;
         const pending = { kind: "pending" } as const;
         state = pending;
-        const summary = previewInput(input);
+        let summary: Proposal | Skip | null;
+        try {
+          summary = prepare(input);
+        } catch {
+          summary = null;
+        }
         if (state !== pending) return;
         if (!summary) {
           state = { kind: "error", reason: "input" };
           return;
         }
+        if ("kind" in summary) {
+          state = summary;
+          return;
+        }
         const recipients = summary.recipients.length;
         const change = summary.change.length;
         try {
-          const reply = await assess(summary);
+          const reply = await assess(summary, (stop) => {
+            cancel = stop;
+          });
           if (state !== pending) return;
+          cancel = undefined;
           if (
+            reply &&
             exactFields(reply, assessment.shape) &&
             denseList(reply.recipients) &&
             reply.recipients.length === recipients &&
@@ -284,7 +408,10 @@ export function createProposalPreview(
         } catch {
           // Raw engine exceptions and validation details never enter the preview.
         }
-        if (state === pending) state = { kind: "error", reason: "engine" };
+        if (state === pending) {
+          cancel = undefined;
+          state = { kind: "error", reason: "engine" };
+        }
       };
     },
   };

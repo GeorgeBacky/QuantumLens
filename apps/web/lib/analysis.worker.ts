@@ -3,6 +3,7 @@ import {
   assessWallet,
   checkReadiness,
   createProposalPreview,
+  createWalletPreview,
   inspectPaymentOptions,
   parseWalletSummary,
   simulateMigration,
@@ -10,7 +11,39 @@ import {
   walletSummaryMaxBytes,
 } from "@quantumlens/core";
 import jsQR from "jsqr";
-import type { AnalysisResult, WorkerRequest } from "./analysis";
+import type { AnalysisResult, WalletOrderRow, WorkerRequest } from "./analysis";
+
+async function walletOrder(first: 9 | 2): Promise<AnalysisResult> {
+  const displayOrder: (9 | 2)[] = first === 9 ? [9, 2] : [2, 9];
+  const preview = createWalletPreview();
+  await preview.edit()({
+    network: "mainnet",
+    steps: [
+      {
+        kind: "payment",
+        inputs: ["ironwood"],
+        displayOrder,
+        payments: [
+          { index: 2, pool: "transparent" },
+          { index: 9, pool: "ironwood" },
+        ],
+        change: [],
+      },
+    ],
+  });
+  const state = preview.state;
+  if (state.kind !== "ready" || state.assessment.recipients.length !== displayOrder.length)
+    return { type: "error", reason: "engine" };
+
+  // The SDK has already put recipients in display order. Never sort them by index.
+  const rows: WalletOrderRow[] = [];
+  for (const [position, index] of displayOrder.entries()) {
+    const address = state.assessment.recipients[position]?.address;
+    if (address !== "public" && address !== "hidden") return { type: "error", reason: "engine" };
+    rows.push({ index, address });
+  }
+  return { type: "walletOrder", rows };
+}
 
 // Fixed examples only. Control reply order with a promise instead of a timer.
 async function replayEdits(): Promise<AnalysisResult> {
@@ -54,6 +87,9 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   let result: AnalysisResult;
   try {
     switch (data.type) {
+      case "walletOrder":
+        result = await walletOrder(data.first);
+        break;
       case "previewRace":
         result = await replayEdits();
         break;

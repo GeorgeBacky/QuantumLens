@@ -1,10 +1,17 @@
 # @quantumlens/core
 
-Local Zcash visibility checks for mainnet. The TypeScript package bundles a synchronous Rust engine as WebAssembly. The proposal preview also accepts an asynchronous adapter. For a web app use a short-lived worker, as in QuantumLens. No RPC, telemetry, wallet access or keys are required.
+Local Zcash visibility checks for mainnet. The TypeScript package bundles a synchronous Rust engine as WebAssembly. Both preview APIs accept asynchronous adapters. For a web app use a short-lived worker. No RPC, telemetry, wallet access or keys are required.
 
 ## Try the alpha
 
-Install the packed archive locally with `npm install ./quantumlens-core-0.2.0-alpha.5.tgz` in an ESM project. Run `node node_modules/@quantumlens/core/examples/wallet.mjs` to check four synthetic revisions. The npm registry release is pending.
+Use Node.js 22 or later in an ESM project. Install the trusted local archive and run the synthetic wallet preview. The example exits silently on success. The npm registry release is pending.
+
+```sh
+npm install ./quantumlens-core-0.2.0-alpha.6.tgz
+node node_modules/@quantumlens/core/examples/wallet-preview.mjs
+```
+
+For a single pool summary, call `assessProposal` directly.
 
 ```ts
 import { assessProposal, type Proposal } from "@quantumlens/core";
@@ -21,7 +28,7 @@ console.log(review.recipients[0]?.amount); // "inferable" for this fixed example
 
 ## Wallet integration
 
-After constructing a proposal and before signing, derive a fresh summary from the wallet’s selected inputs, recipients and change. Pass only category names. Never pass a transaction, address, viewing key, memo, amount, balance or identifier. Invalidate the result as soon as the proposal changes, including after retries. On invalid input or engine failure remove the result and explain that the review is unavailable. A review does not authorize or validate a payment.
+Derive a fresh summary from the wallet’s selected inputs, recipients and change before signing. Keep transactions, addresses, keys, memos, amounts, balances and account identifiers out of the preview. Invalidate the result as soon as the proposal changes, including on retries. On invalid input or engine failure remove the result and explain that the review is unavailable. A review does not authorize or validate a payment.
 
 Each summary describes one mainnet transaction. Supply 1–64 input classes, 1–64 recipient classes in display order, and 0–64 change classes. An empty change list means there is no change. Use `["unknown"]` if you cannot tell. Allowed classes are `ironwood`, `sapling`, `orchard` (legacy pool), `transparent`, `pqTransparent`, `shielded` (pool unknown) and `unknown`. Resolve the actual pool independently of the address receiver type. Handle multi-step proposals outside this one-step model.
 
@@ -33,7 +40,54 @@ Each summary describes one mainnet transaction. Supply 1–64 input classes, 1�
 
 A public sender means at least one source address is public. Read each recipient’s address and amount separately. Change entries describe address exposure. Public amounts are readable directly. Inferable amounts follow from net pool changes under the stated assumptions. Hidden refers only to the modeled on-chain field. Correlation, fees, timing and disclosures outside the chain still matter. No assessment proves consensus validity, wallet support or quantum security.
 
-### Keep the preview current
+### Match payments to wallet rows
+
+Use `createWalletPreview()` when the wallet stores payments by index. Create one `WalletPreview` per open draft. Call `edit()` and hide the previous report **before** rebuilding the plan, even when only the fee changes. Each returned function accepts one `WalletPlan` and runs at most once.
+
+```ts
+import { createWalletPreview, type WalletPlan } from "@quantumlens/core";
+
+const preview = createWalletPreview();
+const review = preview.edit();
+const plan: WalletPlan = {
+  network: "mainnet",
+  steps: [
+    {
+      kind: "payment",
+      inputs: ["ironwood"],
+      displayOrder: [9, 2],
+      payments: [
+        { index: 2, pool: "transparent" },
+        { index: 9, pool: "ironwood" },
+      ],
+      change: [{ pool: "ironwood", ephemeral: false }],
+    },
+  ],
+};
+await review(plan);
+const current = preview.state;
+if (current.kind === "ready") {
+  // Recipient 0 describes payment 9. Recipient 1 describes payment 2.
+  const { status, recipients } = current.assessment;
+}
+preview.clear(); // On draft close or account change.
+```
+
+Use nonnegative safe integers as local payment indices. Each index must occur exactly once in both `payments` and `displayOrder`. Keep each list within 64 entries. Use `change: []` only when the wallet confirms there is no change. For ordinary change with an unknown pool, use `{ pool: "unknown", ephemeral: false }`.
+
+Read a fresh `WalletPreviewState` after each transition. Only `ready` carries an assessment. Handle its status using the table above. Show no report while `editing` or `pending`. A new edit or `clear()` discards late results and errors. Clearing returns the preview to `idle`.
+
+| State and reason | Wallet behavior |
+| --- | --- |
+| `error` · `input` | Rebuild the plan. Empty steps, missing or duplicate indices and unmatched rows are invalid. |
+| `error` · `engine` | Offer a fresh retry. Keep adapter exceptions private. |
+| `unsupported` · `multiStep` | The SDK cannot combine multiple steps into one verdict. Never silently select the first step. |
+| `unsupported` · `linked` or `internal` | Represent a single such step as `{ kind: "linked" }` or `{ kind: "internal" }`. Use the wallet’s separate review flow. |
+| `unsupported` · `ephemeral` | A change entry has `ephemeral: true`. Keep that output in the plan and skip the ordinary preview. |
+
+For worker integration, pass a trusted `assess(summary: Proposal, signal: AbortSignal)` callback returning an `Assessment` or a promise for one. It receives copied pool lists with recipients in display order. Payment indices stay in the wallet. A new edit or clear aborts the pending signal and releases the caller even if the worker never replies. The adapter must stop its worker on abort. The [runnable example](examples/wallet-preview.mjs) uses a controlled promise to show what happens if a reply still arrives.
+
+### Preview a pool-only proposal
 
 Create one `createProposalPreview()` per open draft. Call `edit()` at the start of **every** edit or retry, even if the same pool names will appear again. Remove the displayed report immediately, before waiting for a replacement summary. The returned function belongs to that edit and can run once.
 

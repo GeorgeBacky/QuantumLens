@@ -1,5 +1,10 @@
 # SDK changelog
 
+## 0.2.0-alpha.6
+
+- Adds `createWalletPreview`, `WalletPreview`, `WalletPlan` and `WalletPreviewState`. The preview checks payment indices and returns recipient results in the wallet’s display order. Multi-step plans, linked or internal steps and ephemeral change produce explicit unsupported outcomes.
+- Wallet preview adapters receive copied pool lists and an `AbortSignal`. Editing or clearing cancels pending signals and discards late replies. The [synthetic example](examples/wallet-preview.mjs) covers reordering, invalid plans, unsupported cases and cancellation.
+
 ## 0.2.0-alpha.5
 
 - Adds `createProposalPreview` for pre-signing reviews. Each edit invalidates the previous result, including a retry with the same pools. The runnable preview example exercises delayed replies, cancellation and errors. Each assessment still models a single transaction.

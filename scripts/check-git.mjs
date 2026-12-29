@@ -47,6 +47,8 @@ const source = [
   "apps/web/public/zcash.webp",
   "apps/web/public/_headers",
   "packages/core/examples/preview.mjs",
+  "packages/core/examples/wallet-preview.mjs",
+  "tests/consumer.mts",
   "apps/web/app/fonts/instrument-sans.woff2",
 ];
 const ignored = new Set(

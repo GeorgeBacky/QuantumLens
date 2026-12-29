@@ -18,6 +18,7 @@
     "demo:pools": "node packages/core/examples/pools.mjs",
     "demo:migration": "node packages/core/examples/migration.mjs",
     "demo:preview": "node packages/core/examples/preview.mjs",
+    "demo:wallet-preview": "node packages/core/examples/wallet-preview.mjs",
     "check:preview": "node scripts/check-preview.mjs",
     "stage:site": "node scripts/stage-site.mjs",
     "test:ux": "playwright test --grep @beta --browser=firefox && playwright test --grep @beta --browser=webkit",

@@ -1,10 +1,19 @@
 "use client";
 
 import type { Check, WalletChecks } from "@quantumlens/core";
-import { ArrowDown, ArrowUp, ArrowUpRight, CodeXml, Play, RotateCcw, Wallet } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  ArrowUpRight,
+  CodeXml,
+  Play,
+  RotateCcw,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { walletExample } from "@/generated/wallet-example";
-import { analyze } from "@/lib/analysis";
+import { analyze, type WalletOrderRow } from "@/lib/analysis";
 import { useHydrated } from "@/lib/use-hydrated";
 import { Brand } from "./brand";
 import { ProposalLab } from "./proposal";
@@ -72,6 +81,10 @@ const sdk = [
   [
     "createProposalPreview",
     "Discard the previous review as soon as the wallet starts an edit. Ignore delayed replies, including retries with the same pools.",
+  ],
+  [
+    "createWalletPreview",
+    "Match indexed payments to the wallet’s display order. Read the recipients from the ready assessment.",
   ],
   [
     "assessWallet",
@@ -163,6 +176,66 @@ function Checklist() {
         </Button>
       </section>
     </div>
+  );
+}
+
+function OrderedRecipients({ first }: { first: 9 | 2 }) {
+  const [rows, setRows] = useState<WalletOrderRow[] | null>();
+  useEffect(
+    () =>
+      analyze({ type: "walletOrder", first }, (result) =>
+        setRows(result.type === "walletOrder" ? result.rows : null),
+      ),
+    [first],
+  );
+  if (rows === undefined) return <p>Checking address visibility…</p>;
+  if (rows === null)
+    return <p>Example unavailable. Check that your browser can run local workers.</p>;
+  return (
+    <ol className="mt-5 divide-y divide-border border-y border-border text-base">
+      {rows.map(({ index, address }) => (
+        <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-4">
+          <span>
+            Payment {index} · {index === 9 ? "Ironwood" : "Transparent"}
+          </span>
+          <strong className={address === "hidden" ? "text-link" : "text-foreground"}>
+            {address === "hidden" ? "Hidden" : "Public"}
+          </strong>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function WalletOrder() {
+  const ready = useHydrated();
+  const [first, setFirst] = useState<9 | 2>(9);
+  return (
+    <section id="wallet-order" className="resource-spread" aria-label="Wallet display order">
+      <div>
+        <h2>Which recipient comes first?</h2>
+        <p>
+          This fictional proposal lists payment 2 before payment 9. The wallet can show them in
+          either order. Swap the rows to see how <code>createWalletPreview()</code> keeps each
+          address label with the right recipient.
+        </p>
+        <Button
+          className="mt-6"
+          disabled={!ready}
+          aria-controls="ordered-recipients"
+          onClick={() => setFirst(first === 9 ? 2 : 9)}
+        >
+          <ArrowDownUp size={16} aria-hidden="true" /> Swap display order
+        </Button>
+      </div>
+      <div>
+        <h3>Recipient address visibility</h3>
+        <div id="ordered-recipients" role="status" aria-atomic="true">
+          {/* Remount to drop old rows immediately and dispose of the previous worker. */}
+          <OrderedRecipients key={first} first={first} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -412,6 +485,7 @@ const current = preview.state`}</pre>
           </section>
         )}
         {developer && <DelayedReply />}
+        {developer && <WalletOrder />}
         {developer && (
           <section className="resource-spread">
             <div>
