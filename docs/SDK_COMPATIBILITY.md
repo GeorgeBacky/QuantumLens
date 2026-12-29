@@ -34,7 +34,7 @@ Follow the [source build instructions](../README.md#build-and-run-the-examples).
 4. Check the [shared privacy vectors](../tests/compatibility/privacy.json) in native Rust and TypeScript/Wasm. Cases specify exact assessments, notice codes and scopes, indices, shortlist and pairwise advantages. Review fixture changes against the intended model before accepting them. English strings are excluded.
 5. Run `pnpm benchmark:sdk` to repeat the 392 synthetic single-payment cases and the maximum-size comparison. It prints counts and warm p50/p95 times in milliseconds. CI enforces privacy outcomes and limits. Compare timings on the same host and runtime. They are measurements, not latency guarantees.
 
-The [Verify workflow](../.github/workflows/verify.yml) also installs the archive in an empty consumer and runs [strict typing checks](../tests/consumer.mts). The tests cover the supported examples and contractual surfaces. They cannot prove compatibility with arbitrary wallet code.
+The [Verify workflow](../.github/workflows/verify.yml) also installs the archive in an empty consumer and runs [strict typing checks](../tests/consumer.mts). It bundles the installed package into a [Web Worker](../packages/core/scripts/check-workers.mjs) and replays the shared cases offline in Chromium, Firefox and WebKit. With Playwright browsers installed, repeat this step from the repository root using `node packages/core/scripts/check-workers.mjs /path/to/consumer`. Use a consumer with the freshly built archive installed through npm. These tests cover the supported examples and contractual surfaces. They cannot prove compatibility with arbitrary wallet code.
 
 ## Review a deliberate change
 
