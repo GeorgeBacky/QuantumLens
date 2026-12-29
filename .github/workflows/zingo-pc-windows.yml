@@ -1,0 +1,64 @@
+name: Zingo PC Windows review module
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.18.0"
+          package-manager-cache: false
+      - name: Prepare the pinned wallet and MSVC toolchain
+        run: |
+          git config --global core.longpaths true
+          node integrations/zingo-pc/prepare.mjs "$env:RUNNER_TEMP/desktop"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location "$env:RUNNER_TEMP/desktop/native"
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Build the x64 wallet module without test-only features
+        run: |
+          Set-Location "$env:RUNNER_TEMP/desktop/native"
+          cargo build --frozen --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location ..
+          New-Item -ItemType Directory -Path build | Out-Null
+          Copy-Item native/target/x86_64-pc-windows-msvc/debug/zingolib_native.dll src/native.node
+          Copy-Item src/native.node build/native.node
+          node scripts/stage-vcruntime.js --arch x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/check-win-arch.js --arch x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node -e "const n=require('./build/native.node'); const a=require('node:assert/strict'); a.equal(typeof n.confirm,'function'); a.rejects(n.send(JSON.stringify({kind:'quantumlens-preview',payments:[]})),/Lightclient is not initialized/i).catch(()=>process.exit(1))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item resources/vcruntime/*.dll build/
+          Get-FileHash build/* -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zingo-pc-msvc-x64
+          path: |
+            ${{ runner.temp }}/desktop/build/native.node
+            ${{ runner.temp }}/desktop/build/vcruntime*.dll
+          if-no-files-found: error
+          retention-days: 3
+      - name: Check proposals with an offline test wallet on Windows
+        run: |
+          Set-Location "$env:RUNNER_TEMP/desktop/native"
+          cargo test --frozen --lib --target x86_64-pc-windows-msvc --features zingolib/runtime-sapling-params,quantumlens-fixtures quantumlens -- --test-threads=1
