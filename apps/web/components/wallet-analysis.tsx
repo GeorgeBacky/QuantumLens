@@ -272,11 +272,13 @@ export function WalletAnalysis({
   returning,
   back,
   readiness,
+  openMigration,
 }: {
   standalone: boolean;
   returning: boolean;
   back: () => void;
   readiness: () => void;
+  openMigration: () => void;
 }) {
   const [summary, setSummary] = useState(blank);
   const [origin, setOrigin] = useState<Origin>("manual");
@@ -519,6 +521,13 @@ export function WalletAnalysis({
               verify a summary, check ownership or move funds. Your answers describe a moment in
               time.
             </p>
+            <p>
+              Explore an example transfer into Ironwood. Opening it clears this review and starts
+              with fictional balances.
+            </p>
+            <button type="button" className="home-text-link" onClick={openMigration}>
+              Open migration simulator <ArrowRight size={17} />
+            </button>
             <p>Rules reviewed on 28 December 2026. A later upgrade could change what’s possible.</p>
             {standalone ? (
               <p>

@@ -296,6 +296,7 @@ export default function Home() {
           <Brand />
         </a>
         <span>Privacy Matters.</span>
+        <a href="/migration/">Migration simulator</a>
         <a href="/privacy/">Privacy center</a>
         <a href="#faq">FAQ</a>
       </footer>

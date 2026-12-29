@@ -467,7 +467,7 @@ export function PrivacyCenter({ active }: { active?: ActiveSession }) {
                   ? file
                     ? "You opened the standalone file from your device. You can disconnect and reopen it without visiting the website."
                     : "This is the standalone edition. Save this file locally and open the saved copy while disconnected."
-                  : "Save the simulator and address inspector together in one HTML file. Disconnect, then open the saved file in your browser. No installation or website visit is needed to run it."}
+                  : "Save both simulators, the address inspector and the wallet tools in one HTML file. Disconnect, then open it in your browser. The live network dashboard stays on the website."}
               </p>
               {!standalone && (
                 <a className="pc-link" href="/QuantumLens.html" download="QuantumLens.html">

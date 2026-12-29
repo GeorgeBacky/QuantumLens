@@ -55,6 +55,7 @@ jobs:
       - run: pnpm test:cross
       - run: pnpm demo:wallet
       - run: pnpm demo:pools
+      - run: pnpm demo:migration
       - run: pnpm --filter @quantumlens/core pack --pack-destination "$RUNNER_TEMP"
       - name: Verify the archive outside the workspace
         run: |
@@ -64,3 +65,4 @@ jobs:
           npm install --ignore-scripts --no-audit ../quantumlens-core-*.tgz
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
+          node node_modules/@quantumlens/core/examples/migration.mjs

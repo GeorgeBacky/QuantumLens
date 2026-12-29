@@ -66,6 +66,16 @@ Select **Try an example** to explore the built-in Unified Address. Entering a pu
 
 The comparison shows the payment types available for this address. Change **Sending from** to see how each option affects visibility. Scroll down for the assumptions behind the comparison and the limits of the check. **Simulate** passes only the sender and recipient types to the simulator, which reuses the draft amount or starts with the example amount. Going back without simulating leaves the draft unchanged.
 
+## Migration simulator
+
+Open [Migration simulator](http://127.0.0.1:3000/migration/) or use `#migration` in the portable file. The tool starts with fictional balances. You can also reach it from the simulator, wallet analysis, readiness and developer pages. No balance or other wallet information is passed between tools. Run `pnpm demo:migration` after building for a standalone SDK example.
+
+The amount includes the fee. In the example, 1.00 ZEC leaves Sapling. With four assumed logical actions, 0.00004 ZEC pays the illustrative fee and 0.99996 ZEC enters Ironwood. Its example balance rises from 1.50 to 2.49996 ZEC. The SDK calculates in integer zatoshis and rejects a debit that would leave no positive credit.
+
+This models one mainnet transfer into Ironwood, with no other payments and any change remaining at the source. It assumes valid same-receiver change for old Orchard. See [ZIP 219](https://zips.z.cash/zip-0219) and [ZIP 2006](https://zips.z.cash/zip-2006). In this example the public changes in pool value reveal the transferred amount while the addresses stay shielded. A public observer does not learn the two personal balances from those fields alone.
+
+The example assumes 4, 6 or 8 total logical actions and the [ZIP 317](https://zips.z.cash/zip-0317) conventional rate of 1,000 zatoshis per action under the post-NU8 mainnet rules. The SDK cannot infer a real action count or a wallet's fee from a balance. It does not construct transactions, validate spendability or recommend a migration strategy.
+
 ## Wallet analysis
 
 Open [Wallet analysis](http://127.0.0.1:3000/wallet/) or use `#wallet` in the offline edition. **Try an example** fills in fixed fictional data and runs the same local review as the manual questions. Choosing a different answer immediately removes the old report. To start over select **Reset** or **Clear review**. Leaving this tool discards the review and answers. The simulator draft stays separate.

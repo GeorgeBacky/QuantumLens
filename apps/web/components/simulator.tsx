@@ -1,5 +1,14 @@
 "use client";
-import { ArrowDown, BookOpen, Fingerprint, LockKeyhole, Moon, Sun, Wallet } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRightLeft,
+  BookOpen,
+  Fingerprint,
+  LockKeyhole,
+  Moon,
+  Sun,
+  Wallet,
+} from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
@@ -7,6 +16,7 @@ import { Flow } from "@/components/flow";
 import { Guide } from "@/components/guide";
 import { Inspector } from "@/components/inspector";
 import { Menu } from "@/components/menu";
+import { Migration } from "@/components/migration";
 import { PrivacyCenter } from "@/components/privacy-center";
 import { Compare } from "@/components/proposal";
 import { Report } from "@/components/report";
@@ -17,7 +27,15 @@ import { WalletAnalysis } from "@/components/wallet-analysis";
 import { examples } from "@/generated/examples";
 import { draftFrom, hasChanges, useSession } from "@/lib/session";
 
-const tools = ["inspector", "privacy", "guide", "developers", "readiness", "wallet"] as const;
+const tools = [
+  "inspector",
+  "privacy",
+  "guide",
+  "developers",
+  "readiness",
+  "wallet",
+  "migration",
+] as const;
 type Tool = (typeof tools)[number];
 type Page = "simulator" | Tool;
 const titles = {
@@ -28,6 +46,7 @@ const titles = {
   developers: "Developer SDK | QuantumLens",
   readiness: "Wallet readiness | QuantumLens",
   wallet: "Wallet analysis | QuantumLens",
+  migration: "Migration simulator | QuantumLens",
 };
 
 export default function Simulator({
@@ -120,9 +139,9 @@ export default function Simulator({
     setReturning(true);
     setPage(target);
   }
-  function switchWalletPage(target: "wallet" | "readiness") {
+  function switchWalletPage(target: "wallet" | "readiness" | "migration") {
     const url = standalone ? `#${target}` : `/${target}/`;
-    // Both tools discard their inputs on exit. Preserve the simulator's single Back step.
+    // Discard tool inputs on exit. Preserve the simulator's single Back step.
     if (returning) window.history.replaceState({ fromSimulator: true }, "", url);
     else window.history.pushState(null, "", url);
     setPage(target);
@@ -179,6 +198,7 @@ export default function Simulator({
       if (page === "guide") id = top ? "guide-main" : "guide-title";
       if (page === "developers" || page === "readiness") id = "resource-title";
       if (page === "wallet") id = "wallet-title";
+      if (page === "migration") id = "migration-title";
       if (page === "inspector")
         id =
           saved?.trigger === "setup-inspector" && !matchMedia("(pointer: coarse)").matches
@@ -205,6 +225,8 @@ export default function Simulator({
       reveal(report.current);
     else report.current?.focus({ preventScroll: true });
   }
+  if (page === "migration")
+    return <Migration key={session} standalone={standalone} returning={returning} back={back} />;
   if (page === "wallet")
     return (
       <WalletAnalysis
@@ -213,6 +235,7 @@ export default function Simulator({
         back={back}
         returning={returning}
         readiness={() => switchWalletPage("readiness")}
+        openMigration={() => switchWalletPage("migration")}
       />
     );
   if (page === "developers" || page === "readiness")
@@ -220,6 +243,7 @@ export default function Simulator({
       <Resources
         developer={page === "developers"}
         openAnalysis={() => switchWalletPage("wallet")}
+        openMigration={() => switchWalletPage("migration")}
         standalone={standalone}
         back={back}
         returning={returning}
@@ -373,6 +397,13 @@ export default function Simulator({
             onClick={() => openPage("wallet", "analyze-pools")}
           >
             <Wallet size={16} /> Analyze wallet pools
+          </button>
+          <button
+            type="button"
+            id="migration-link"
+            onClick={() => openPage("migration", "migration-link")}
+          >
+            <ArrowRightLeft size={16} /> Migration simulator
           </button>
           <button
             type="button"

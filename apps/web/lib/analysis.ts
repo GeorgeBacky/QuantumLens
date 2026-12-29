@@ -2,6 +2,8 @@ import type {
   AddressInspection,
   Assessment,
   Check,
+  MigrationInput,
+  MigrationResult,
   PrivacyReport,
   Proposal,
   Scenario,
@@ -15,6 +17,7 @@ import { source } from "@/generated/worker";
 export type AnalysisRequest =
   | { type: "qr"; file: File }
   | { type: "proposal"; summary: Proposal }
+  | { type: "migration"; scenario: MigrationInput }
   | { type: "wallet"; checks: WalletChecks }
   | { type: "poolReview"; summary: WalletSummary }
   | { type: "summaryFile"; content: Blob }
@@ -54,6 +57,7 @@ async function prepareImage(file: File) {
 
 export type AnalysisResult =
   | { type: "assessment"; assessment: Assessment }
+  | { type: "migration"; result: MigrationResult }
   | { type: "checks"; issues: Check[] }
   | { type: "review"; summary: WalletSummary; assessment: WalletAssessment }
   | { type: "inspection"; info: AddressInspection | null }

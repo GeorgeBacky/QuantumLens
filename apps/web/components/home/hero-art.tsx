@@ -11,7 +11,7 @@ export function HeroArt({
   model = "coin",
 }: {
   children: ReactNode;
-  model?: "coin" | "shield" | "lens" | "network" | "wallet";
+  model?: "coin" | "shield" | "lens" | "network" | "wallet" | typeof mountHero;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const controller = useRef<ReturnType<typeof mountHero>>(undefined);
@@ -28,13 +28,15 @@ export function HeroArt({
     update();
     motion.addEventListener("change", update);
     const renderer =
-      model === "network"
-        ? import("@/lib/network-globe").then((m) => m.mountNetwork)
-        : model === "coin"
-          ? import("@/lib/hero-scene").then((m) => m.mountHero)
-          : Promise.resolve(
-              model === "wallet" ? mountWallet : model === "lens" ? mountLens : mountShield,
-            );
+      typeof model === "function"
+        ? Promise.resolve(model)
+        : model === "network"
+          ? import("@/lib/network-globe").then((m) => m.mountNetwork)
+          : model === "coin"
+            ? import("@/lib/hero-scene").then((m) => m.mountHero)
+            : Promise.resolve(
+                model === "wallet" ? mountWallet : model === "lens" ? mountLens : mountShield,
+              );
     void renderer
       .then((mountHero) => {
         if (!canvas.current || !active) return;

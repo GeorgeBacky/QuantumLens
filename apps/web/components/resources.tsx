@@ -41,6 +41,10 @@ const sdk = [
   ],
   ["simulateTransaction", "Preview one simple payment assuming a single pool on shielded routes."],
   [
+    "simulateMigration",
+    "Model a transfer into Ironwood using fictional ZEC values and an assumed action count. Check the result kind before showing balances.",
+  ],
+  [
     "assessProposal",
     "Evaluate inputs, recipients and change for one proposed mainnet transaction. Handle partial and restricted results explicitly.",
   ],
@@ -118,12 +122,14 @@ function Checklist() {
 export function Resources({
   developer,
   openAnalysis,
+  openMigration,
   back,
   standalone,
   returning,
 }: {
   developer: boolean;
   openAnalysis: () => void;
+  openMigration: () => void;
   back: () => void;
   standalone: boolean;
   returning: boolean;
@@ -255,7 +261,39 @@ export function Resources({
               public total entering a pool may give away the amount even when both addresses are
               shielded. This example never moves funds.
             </p>
+            <button type="button" className="lab-link" onClick={openMigration}>
+              Open migration simulator <ArrowUpRight size={16} />
+            </button>
             <ProposalLab />
+          </section>
+        )}
+        {developer && (
+          <section className="resource-spread">
+            <div>
+              <h2>Pool migration.</h2>
+              <p>
+                Try a fictional transfer with a fee included in the amount leaving Sapling. Use
+                decimal strings to preserve every zatoshi. The action count is an assumption and the
+                fee in a wallet may differ.
+              </p>
+              <button type="button" className="lab-link" onClick={openMigration}>
+                Open migration simulator <ArrowUpRight size={16} />
+              </button>
+            </div>
+            <div>
+              <h3>One example transaction</h3>
+              <pre>{`simulateMigration({
+  source: "sapling",
+  sourceBalance: "1.00",
+  ironwoodBalance: "1.50",
+  amount: "1.00",
+  logicalActions: 4
+})`}</pre>
+              <p>
+                Run <code>pnpm demo:migration</code> to verify the fee and the balances before and
+                after the transfer.
+              </p>
+            </div>
           </section>
         )}
         {developer && (
@@ -307,8 +345,10 @@ export function Resources({
                     "NU8 announcement",
                     "https://forum.zcashcommunity.com/t/nu8-is-live-post-quantum-signatures-arrive-on-zcash-mainnet/60258/1",
                   ],
+                  ["ZIP 219 · Sapling restrictions", "https://zips.z.cash/zip-0219"],
                   ["ZIP 2006 · Orchard restrictions", "https://zips.z.cash/zip-2006"],
                   ["ZIP 316 · Unified Addresses", "https://zips.z.cash/zip-0316"],
+                  ["ZIP 317 · Conventional fees", "https://zips.z.cash/zip-0317"],
                   [
                     "Community wallet report",
                     "https://forum.zcashcommunity.com/t/nu8-updates/60063/16",
@@ -323,8 +363,8 @@ export function Resources({
               </div>
             ) : (
               <p>
-                Sources include the Zcash Foundation NU8 announcement, ZIP 2006, ZIP 316 and the
-                community NU8 update of 22 December 2026.
+                Sources include the Zcash Foundation NU8 announcement, ZIPs 219, 2006, 316, 317 and
+                the community NU8 update of 22 December 2026.
               </p>
             )}
           </div>

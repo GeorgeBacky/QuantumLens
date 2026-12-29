@@ -221,6 +221,9 @@ export function SaplingHistory({ data }: { data: Snapshot }) {
             {activation !== undefined && "The gold line marks the day NU8 took effect. "}
             Gaps mean no reading. Changes in this pool alone can’t tell you where the funds went.
           </p>
+          <a className="home-text-link" href="/migration/">
+            Try a fictional Sapling transfer
+          </a>
         </>
       )}
     </div>

@@ -4,6 +4,7 @@ import {
   checkReadiness,
   inspectPaymentOptions,
   parseWalletSummary,
+  simulateMigration,
   simulateTransaction,
   walletSummaryMaxBytes,
 } from "@quantumlens/core";
@@ -31,6 +32,9 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       }
       case "proposal":
         result = { type: "assessment", assessment: assessProposal(data.summary) };
+        break;
+      case "migration":
+        result = { type: "migration", result: simulateMigration(data.scenario) };
         break;
       case "wallet":
         result = { type: "checks", issues: checkReadiness(data.checks) };
