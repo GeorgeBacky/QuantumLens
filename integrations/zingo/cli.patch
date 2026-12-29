@@ -6,7 +6,7 @@ index bf05775..a72c9f3 100644
 
 +[[package]]
 +name = "quantum-core"
-+version = "0.2.0-alpha.2"
++version = "0.2.0-alpha.3"
 +dependencies = [
 + "serde",
 + "serde_json",

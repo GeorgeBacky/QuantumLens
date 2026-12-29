@@ -5,15 +5,22 @@ import {
   createProposalPreview,
   createWalletPreview,
   explainAssessment,
+  type PaymentCandidate,
   type PaymentReview,
+  type PrivacyAdvantage,
+  type PrivacyComparison,
   type PrivacyNotice,
+  type PrivacyRecommendation,
   type Proposal,
   type ProposalPreview,
   type ProposalPreviewState,
+  recommendPayment,
+  recommendWalletPayment,
   reviewPayment,
   type WalletPlan,
   type WalletPreview,
   type WalletPreviewState,
+  type WalletRecommendation,
 } from "@quantumlens/core";
 import {
   assessMainnet,
@@ -98,6 +105,34 @@ const paymentReview: PaymentReview = reviewPayment({
   change: [],
 });
 export const firstCode: PrivacyNotice["code"] | undefined = paymentReview.notices[0]?.code;
+
+const candidates = [
+  { inputs: ["sapling"], recipients: ["ironwood"], change: [] },
+  { inputs: ["ironwood"], recipients: ["ironwood"], change: [] },
+] as const satisfies readonly PaymentCandidate[];
+const result: PrivacyRecommendation = recommendPayment(candidates);
+if (result.decision === "recommended") {
+  void (result.recommendedIndex satisfies number);
+} else {
+  void (result.recommendedIndex satisfies null);
+}
+for (const pair of result.comparisons satisfies PrivacyComparison[]) {
+  for (const advantage of pair.leftAdvantages satisfies PrivacyAdvantage[]) {
+    if (advantage.field === "recipientAddress" || advantage.field === "recipientAmount") {
+      void (advantage.index satisfies number);
+    } else {
+      // @ts-expect-error Sender and change comparisons have no recipient index.
+      void advantage.index;
+    }
+  }
+}
+const walletChoice: WalletRecommendation = recommendWalletPayment([plan, plan]);
+if (walletChoice.kind === "ready") {
+  void (walletChoice.recommendation satisfies PrivacyRecommendation);
+} else {
+  // @ts-expect-error Never show a previous recommendation on a failed or unsupported plan.
+  void walletChoice.recommendation;
+}
 
 const upgrade: MainnetUpgrade = mainnetUpgrades[0];
 export const comparison: MainnetComparison = assessMainnet(upgrade.height, upgrade.branch);

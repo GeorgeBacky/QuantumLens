@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="#what-a-wallet-can-show"><strong>Example</strong></a> &nbsp; · &nbsp;
+  <a href="#compare-payment-options"><strong>Recommendations</strong></a> &nbsp; · &nbsp;
   <a href="packages/core/README.md"><strong>SDK reference</strong></a> &nbsp; · &nbsp;
   <a href="#build-and-run-the-examples"><strong>Quickstart</strong></a> &nbsp; · &nbsp;
   <a href="integrations/zingo-pc/README.md"><strong>Zingo PC</strong></a> &nbsp; · &nbsp;
@@ -12,7 +13,7 @@ QuantumLens helps Zcash wallets explain **what a payment could reveal on the pub
 
 A wallet can run the [Rust SDK](crates/quantum-core/README.md) directly or use the [TypeScript SDK](packages/core/README.md), which bundles the same engine as WebAssembly. Both return English messages and codes a wallet can translate. The [web app](#run-the-web-app) lets you explore the model with examples.
 
-**Local alpha** · [`@quantumlens/core 0.2.0-alpha.7`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.2`](crates/quantum-core/Cargo.toml)
+**Local alpha** · [`@quantumlens/core 0.2.0-alpha.8`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.3`](crates/quantum-core/Cargo.toml)
 
 Use this checkout or a trusted local package archive. The package is unpublished on npm. No independent security audit has been completed.
 
@@ -68,6 +69,30 @@ The [JavaScript](packages/core/examples/wallet.mjs) and [Rust](crates/quantum-co
 
 Read each field separately. In a batch, one amount can be public while another remains unknown. **Hidden** describes a field in this model. Fees, timing, counterparties and network activity can still link payments. The SDK cannot guarantee anonymity, validate spendability or establish consensus validity.
 
+## Compare payment options
+
+Suppose a wallet can fund the same payment from two pools. Both plans hide the addresses. Only one hides the amount in this model.
+
+| Wallet option | Sender | Recipient | Amount |
+| --- | --- | --- | --- |
+| 1 · Sapling → Ironwood | Hidden | Hidden | Inferable |
+| **2 · Ironwood → Ironwood** | Hidden | Hidden | **Hidden** |
+
+```ts
+import { recommendPayment } from "@quantumlens/core";
+
+const result = recommendPayment([
+  { inputs: ["sapling"], recipients: ["ironwood"], change: [] },
+  { inputs: ["ironwood"], recipients: ["ironwood"], change: [] },
+]);
+// result.recommendedIndex === 1 (the second option)
+// result.comparisons[0].rightAdvantages contains { field: "recipientAmount", index: 0 }
+```
+
+The [Privacy Recommendation Engine](packages/core/README.md#compare-payment-options) compares 2–8 wallet-provided alternatives locally. It recommends a plan only when it improves at least one field and exposes no more in any compared field than each other eligible plan. If one choice hides the sender and another hides the recipient, the SDK explains the tradeoff and leaves the decision to the user.
+
+The wallet must verify the same payment intent, recipients and amounts, check fees and confirm the exact plan before signing. Run [`pnpm demo:recommend`](packages/core/examples/recommend.mjs) to see all five outcomes.
+
 ## Add a review to a wallet
 
 1. **Read the selected pools from the wallet’s plan.** A receiver type alone cannot identify the pool. The NU8 mainnet model covers one payment step with 1–64 inputs, 1–64 recipients in display order and 0–64 change entries. Use `[]` for confirmed absence of change and `["unknown"]` when uncertain.
@@ -109,6 +134,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 | --- | --- |
 | `pnpm verify:sdk` | Build, type checks, Rust and TypeScript tests, dependency notices and a local archive in `dist/sdk/` without browser setup |
 | `pnpm demo:review` | Five payment plans and the messages a user would see |
+| `pnpm demo:recommend` | A recommendation, a tradeoff, a tie and two cases with too little evidence |
 | `pnpm demo:wallet-preview` | Indexed payment order, cancellation and unsupported plans |
 | `pnpm demo:preview` | Draft edits and late responses |
 | `pnpm demo:pools` | [Wallet pool flags](packages/core/README.md#wallet-pool-review) and the [synthetic summary file](packages/core/examples/example.qlens.json) |

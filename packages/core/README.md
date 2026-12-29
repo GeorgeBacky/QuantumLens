@@ -9,8 +9,9 @@ Local Zcash visibility checks for mainnet. The TypeScript package bundles a sync
 Use Node.js 22.18 or later in an ESM project. Install the trusted local archive and try five fictional payments. The npm registry release is pending.
 
 ```sh
-npm install ./quantumlens-core-0.2.0-alpha.7.tgz
+npm install ./quantumlens-core-0.2.0-alpha.8.tgz
 node node_modules/@quantumlens/core/examples/review.mjs
+node node_modules/@quantumlens/core/examples/recommend.mjs
 ```
 
 ## Show a review before signing
@@ -44,6 +45,52 @@ Use each `PrivacyNotice.message` as plain text or translate its `code`. Do not p
 A restricted plan returns only `restrictedPlan`. A partial review starts with `partialReview` and retains known disclosures. Both modeled and partial reviews end with the public fee reminder. Use `assessProposal` alone if your wallet already supplies its own copy.
 
 Already using a preview? Call `explainAssessment(current.assessment)` only when the latest state is `ready`. This uses the same Rust messages without rebuilding the proposal. Pass only a fresh result from your trusted SDK. Some contradictory fields can be detected, but a well-formed assessment cannot prove which draft produced it. Invalid summaries and malformed assessments throw `TypeError`. Clear all messages on failure or on any edit. Keep reports, errors and notices out of logs.
+
+## Compare payment options
+
+Use the Privacy Recommendation Engine when your wallet has already built **2–8 alternatives for one intended mainnet payment**. Verify that every plan pays the same recipients the same amounts in the same display order. A pool summary cannot verify identity, receiver consent, transaction validity or spendability.
+
+```ts
+import { recommendPayment, type PaymentCandidate } from "@quantumlens/core";
+
+const options = [
+  { inputs: ["sapling"], recipients: ["ironwood"], change: [] },
+  { inputs: ["ironwood"], recipients: ["ironwood"], change: [] },
+] as const satisfies readonly PaymentCandidate[];
+
+const result = recommendPayment(options);
+if (result.decision === "recommended") {
+  const selected = result.recommendedIndex; // 1, the second option
+  const details = result.assessments[selected];
+  // Show result.message and the wallet's current fees and payment details.
+}
+```
+
+> The recommended option hides the payment amount. With the other option, someone can work it out from public information.
+
+### How the comparison works
+
+The SDK compares the presence of a public funding address, each recipient’s address and amount separately, and the number of public change outputs. Both readable and inferable amounts count as exposed. The fee is always public. The model does not rank fee size, timing, input count, address reuse or network metadata. A recommendation describes only the compared fields.
+
+| Decision | What to show |
+| --- | --- |
+| `recommended` | One option improves at least one field against each other eligible option and worsens none. Highlight it for review. |
+| `tradeoff` | The remaining options protect different details. Show both sides of each difference. |
+| `tie` | The remaining options have the same exposure under these rules. Keep the choice open. |
+| `incomplete` | At least one assessment is partial. Withhold all comparisons until the wallet can supply complete plans. |
+| `insufficient` | Fewer than two modeled options remain after excluding restricted plans. Recheck the proposed routes. |
+
+`recommendedIndex` is null unless the decision is `recommended`. Zero is a valid index. `assessments` always follows the input order, including restricted plans. `shortlist` contains the original indices of options that no other eligible option improves upon without a loss. It is empty for `incomplete` and `insufficient`.
+
+Each `PrivacyComparison` identifies a modeled pair by `left` and `right`. Use `leftAdvantages` and `rightAdvantages` for localized details. In this example the right side has one advantage, `{ field: "recipientAmount", index: 0 }`. A `recipientAddress` or `recipientAmount` index is a zero-based **recipient row**, separate from the candidate index. `sender` and `publicChange` apply to the transaction. An empty advantage list on both sides means equivalent exposure.
+
+### Indexed wallet plans
+
+Pass the same [WalletPlan](#match-payments-to-wallet-rows) format to `recommendWalletPayment(plans)`. Payment storage order may vary. Every candidate must use the same local `displayOrder` indices. Only ordered pool classes reach WebAssembly. A `ready` result carries a `recommendation` with one of the five decisions. An `error` or `unsupported` result carries only a reason. A single unmappable or unsupported plan stops the comparison.
+
+The direct `recommendPayment` call throws `TypeError` on malformed candidates or mismatched recipient counts. Clear the full result on any error, edit, retry or account change. If a worker runs the comparison, discard stale replies and terminate it when the draft changes. Never auto-select, sign or broadcast based on a recommendation. Review the exact plan again in the wallet. Keep all candidates, differences and results out of storage, analytics and logs.
+
+See the [runnable example](examples/recommend.mjs) for both APIs.
 
 ## Wallet integration
 

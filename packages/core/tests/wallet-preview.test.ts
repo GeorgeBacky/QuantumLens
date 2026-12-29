@@ -3,6 +3,8 @@ import {
   assessProposal,
   createWalletPreview,
   type Proposal,
+  recommendPayment,
+  recommendWalletPayment,
   type WalletPlan,
 } from "@quantumlens/core";
 import { expect, it, vi } from "vitest";
@@ -23,6 +25,84 @@ const ordered: Proposal = {
   recipients: ["ironwood", "transparent"],
   change: ["ironwood"],
 };
+
+it("compares the same indexed payments despite different wallet storage order", () => {
+  const exposed = {
+    ...payment,
+    payments: [
+      { index: 2, pool: "transparent" },
+      { index: 9, pool: "transparent" },
+    ],
+  } as const;
+  const hidden = {
+    ...payment,
+    payments: [
+      { index: 9, pool: "ironwood" },
+      { index: 2, pool: "ironwood" },
+    ],
+  } as const;
+  const result = recommendWalletPayment([
+    { ...plan, steps: [exposed] },
+    { ...plan, steps: [hidden] },
+  ]);
+  expect(result).toStrictEqual({
+    kind: "ready",
+    recommendation: recommendPayment([
+      { ...ordered, recipients: ["transparent", "transparent"] },
+      { ...ordered, recipients: ["ironwood", "ironwood"] },
+    ]),
+  });
+  expect(result).toMatchObject({ recommendation: { recommendedIndex: 1 } });
+  for (const mismatch of [
+    { ...hidden, displayOrder: [2, 9] },
+    {
+      ...hidden,
+      displayOrder: [8, 2],
+      payments: [{ index: 8, pool: "ironwood" }, hidden.payments[1]],
+    },
+  ] as const) {
+    expect(
+      recommendWalletPayment([
+        { ...plan, steps: [exposed] },
+        { ...plan, steps: [mismatch] },
+      ]),
+    ).toStrictEqual({ kind: "error", reason: "input" });
+  }
+});
+
+it("rejects the entire comparison when a wallet candidate cannot be reviewed", () => {
+  const read = vi.fn(() => "fictional");
+  for (const bad of [
+    [plan],
+    Array(9).fill(plan),
+    new Array(2),
+    Object.defineProperty([plan, plan], 0, { get: read }),
+    Object.assign([plan, plan], { memo: "fictional" }),
+    [plan, { ...plan, network: "regtest" }],
+    [plan, { ...plan, steps: [Object.defineProperty({ ...payment }, "payments", { get: read })] }],
+    [
+      plan,
+      { ...plan, steps: [{ ...payment, payments: [payment.payments[0], payment.payments[0]] }] },
+    ],
+  ]) {
+    expect(recommendWalletPayment(bad as WalletPlan[])).toStrictEqual({
+      kind: "error",
+      reason: "input",
+    });
+  }
+  expect(read).not.toHaveBeenCalled();
+  for (const [reason, steps] of [
+    ["linked", [{ kind: "linked" }]],
+    ["internal", [{ kind: "internal" }]],
+    ["multiStep", [payment, payment]],
+    ["ephemeral", [{ ...payment, change: [{ pool: "ironwood", ephemeral: true }] }]],
+  ] as const) {
+    expect(recommendWalletPayment([plan, { ...plan, steps }])).toStrictEqual({
+      kind: "unsupported",
+      reason,
+    });
+  }
+});
 
 it("joins by local index in display order and sends only pool categories to the reviewer", async () => {
   const assess = vi.fn(assessProposal);

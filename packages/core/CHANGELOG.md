@@ -1,5 +1,11 @@
 # SDK changelog
 
+## 0.2.0-alpha.8
+
+- Adds `recommendPayment` and `recommendWalletPayment` for 2–8 alternatives to the same payment. The SDK reports the fields each option protects, preserves original indices and withholds a recommendation on ties, tradeoffs, partial coverage or insufficient eligible options.
+- Bundles `quantum-core 0.2.0-alpha.3`. Both TypeScript and native Rust use the same comparison rules. The indexed wallet APIs require identical display rows and compare only ordered pool categories.
+- Includes a [runnable example](examples/recommend.mjs) with all five outcomes.
+
 ## 0.2.0-alpha.7
 
 - Adds `reviewPayment` for confirmation screens and `explainAssessment` for current preview results. `PaymentReview` and `PrivacyNotice` expose English text, translation codes and row positions. Run the [five-payment example](examples/review.mjs).

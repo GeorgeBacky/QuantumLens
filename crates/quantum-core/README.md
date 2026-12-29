@@ -12,7 +12,7 @@ Adjust the path relative to the wallet's `Cargo.toml`.
 
 ```toml
 [dependencies]
-quantum-core = { path = "../QuantumLens/crates/quantum-core", version = "=0.2.0-alpha.2" }
+quantum-core = { path = "../QuantumLens/crates/quantum-core", version = "=0.2.0-alpha.3" }
 ```
 
 ## Review one payment
@@ -34,6 +34,29 @@ assert_eq!(review.notices[0].code, NoticeCode::PoolTransfer);
 > The recipient’s address is hidden, but the change in pool balances can reveal the amount.
 
 Use `message` for English copy or translate `code`. Transaction notices cover the whole draft. Recipient and change notices use separate zero-based indices. Display `PartialReview` alongside known disclosures. For `RestrictedPlan`, hide the ordinary preview and recheck the plan. On `None` clear the review.
+
+## Compare payment options
+
+Supply 2–8 mainnet proposals for one intended payment. The wallet verifies the same recipients and amounts in the same display order. The engine receives only pool classes.
+
+```rust
+use quantum_core::proposal::{Pool::*, Proposal};
+use quantum_core::recommendation::{Advantage, Decision, recommend_payment};
+
+let pay = |source| Proposal {
+    inputs: vec![source], recipients: vec![Ironwood], change: vec![],
+};
+let result = recommend_payment(&[pay(Sapling), pay(Ironwood)]).expect("fixed example");
+assert_eq!(result.decision, Decision::Recommended);
+assert_eq!(result.recommended_index, Some(1));
+assert_eq!(result.comparisons[0].right_advantages, [Advantage::RecipientAmount { index: 0 }]);
+```
+
+The engine compares funding address exposure, each recipient’s address and amount, and the number of public change outputs. Inferable and directly readable amounts both count as exposed. An option must improve at least one field without exposing more in any other field against each eligible alternative. Check fees separately.
+
+Only `Decision::Recommended` returns a candidate index. `Tie` and `Tradeoff` preserve the alternatives on the shortlist. Any partial assessment produces `Incomplete`. Restricted plans stay in the assessment list but do not participate. If fewer than two modeled plans remain and none are partial, the result is `Insufficient`. Invalid inputs return `None`.
+
+For indexed plans use `wallet::recommend_wallet_payment(&plans)`. Storage order may differ, but each plan must use the same local `display_order`. Handle `WalletPlanError` by clearing all prior suggestions. Never automatically execute a recommended plan.
 
 ## Match the wallet's display order
 

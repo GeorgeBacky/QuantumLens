@@ -70,6 +70,7 @@ jobs:
           cmp "$GITHUB_WORKSPACE/LICENSE" node_modules/@quantumlens/core/LICENSE
           cmp "$GITHUB_WORKSPACE/packages/core/THIRD_PARTY_NOTICES.txt" node_modules/@quantumlens/core/THIRD_PARTY_NOTICES.txt
           node node_modules/@quantumlens/core/examples/review.mjs
+          node node_modules/@quantumlens/core/examples/recommend.mjs
           node node_modules/@quantumlens/core/examples/wallet.mjs
           node node_modules/@quantumlens/core/examples/pools.mjs
           node node_modules/@quantumlens/core/examples/migration.mjs

@@ -4,6 +4,7 @@ import {
   explain_json,
   initSync,
   inspect_json,
+  recommend_json,
   simulate_json,
 } from "../generated/quantum_core.js";
 import binary from "../generated/quantum_core_bg.wasm";
@@ -262,6 +263,77 @@ export function reviewPayment(input: Proposal): PaymentReview {
   return { assessment, notices: explainAssessment(assessment) };
 }
 
+const maxCandidates = 8;
+const candidateIndex = z.int().check(z.gte(0), z.lt(maxCandidates));
+const advantage = z.discriminatedUnion("field", [
+  z.strictObject({ field: z.enum(["sender", "publicChange"]) }),
+  z.strictObject({ field: z.enum(["recipientAddress", "recipientAmount"]), index: rowIndex }),
+]);
+const comparison = z.strictObject({
+  left: candidateIndex,
+  right: candidateIndex,
+  leftAdvantages: z.array(advantage),
+  rightAdvantages: z.array(advantage),
+});
+const recommendationFields = {
+  assessments: z.array(assessment).check(z.minLength(2), z.maxLength(maxCandidates)),
+  comparisons: z.array(comparison),
+  shortlist: z.array(candidateIndex),
+  message: z.string(),
+};
+const recommendation = z.discriminatedUnion("decision", [
+  z.strictObject({
+    ...recommendationFields,
+    decision: z.literal("recommended"),
+    recommendedIndex: candidateIndex,
+  }),
+  z.strictObject({
+    ...recommendationFields,
+    decision: z.enum(["tie", "tradeoff", "incomplete", "insufficient"]),
+    recommendedIndex: z.null(),
+  }),
+]);
+
+export type PaymentCandidate = { readonly [K in keyof Proposal]: readonly Pool[] };
+export type PrivacyAdvantage = z.infer<typeof advantage>;
+export type PrivacyComparison = z.infer<typeof comparison>;
+export type PrivacyRecommendation = z.infer<typeof recommendation>;
+
+function candidateList(input: readonly unknown[]) {
+  return (
+    Array.isArray(input) && input.length >= 2 && input.length <= maxCandidates && denseList(input)
+  );
+}
+
+// Only copied pool classes cross the WASM boundary, never wallet row identifiers.
+function compareProposals(plans: Proposal[]): PrivacyRecommendation {
+  initialize();
+  const raw = recommend_json(JSON.stringify(plans));
+  if (!raw) throw new Error("Comparison failed");
+  return recommendation.parse(JSON.parse(raw));
+}
+
+/**
+ * Compare 2–8 proposals for the same payment. The wallet verifies amounts and
+ * recipient identity in display order. Indices always refer to the original list.
+ */
+export function recommendPayment(candidates: readonly PaymentCandidate[]): PrivacyRecommendation {
+  const plans: Proposal[] = [];
+  try {
+    if (!candidateList(candidates)) throw new TypeError();
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const plan = candidate && previewInput(candidate);
+      if (!plan || (plans[0] && plans[0].recipients.length !== plan.recipients.length))
+        throw new TypeError();
+      plans.push(plan);
+    }
+  } catch {
+    throw new TypeError("Invalid payment candidates");
+  }
+  return compareProposals(plans);
+}
+
 export type ProposalPreviewState =
   | { kind: "idle" | "editing" | "pending" }
   | { kind: "ready"; assessment: Assessment }
@@ -317,7 +389,7 @@ function denseList(values: readonly unknown[]) {
   return true;
 }
 
-function previewInput(input: Proposal): Proposal | null {
+function previewInput(input: PaymentCandidate): Proposal | null {
   if (
     !exactFields(input, proposal.shape) ||
     !denseList(input.inputs) ||
@@ -355,7 +427,8 @@ const paymentStep = z.strictObject({
 
 // Keep indices and step metadata inside the wallet. Only normalized, ordered pool lists
 // reach the engine. A missing payment must never shift another recipient's result.
-function walletInput(input: WalletPlan): Proposal | Unsupported | null {
+type OrderedPlan = { displayOrder: number[]; summary: Proposal };
+function orderedWalletPlan(input: WalletPlan): OrderedPlan | Unsupported | null {
   if (!exactFields(input, { network: 0, steps: 0 }) || input.network !== "mainnet") return null;
   const steps = input.steps;
   if (!Array.isArray(steps) || !steps.length) return null;
@@ -393,7 +466,47 @@ function walletInput(input: WalletPlan): Proposal | Unsupported | null {
     recipients.push(destination);
   }
   if (change.some((item) => item.ephemeral)) return { kind: "unsupported", reason: "ephemeral" };
-  return { inputs, recipients, change: change.map((item) => item.pool) };
+  return { displayOrder, summary: { inputs, recipients, change: change.map((item) => item.pool) } };
+}
+
+function walletInput(input: WalletPlan): Proposal | Unsupported | null {
+  const plan = orderedWalletPlan(input);
+  return plan && "summary" in plan ? plan.summary : plan;
+}
+
+export type WalletRecommendation =
+  | { kind: "ready"; recommendation: PrivacyRecommendation }
+  | { kind: "error"; reason: "input" | "engine" }
+  | Unsupported;
+
+/** Match wallet rows locally. Reject the entire set if an option cannot be mapped. */
+export function recommendWalletPayment(candidates: readonly WalletPlan[]): WalletRecommendation {
+  const invalid = { kind: "error", reason: "input" } as const;
+  const plans: Proposal[] = [];
+  let order: number[] | undefined;
+  try {
+    if (!candidateList(candidates)) return invalid;
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const plan = candidate && orderedWalletPlan(candidate);
+      if (!plan) return invalid;
+      if ("kind" in plan) return plan;
+      order ??= plan.displayOrder;
+      if (
+        order.length !== plan.displayOrder.length ||
+        order.some((id, row) => id !== plan.displayOrder[row])
+      )
+        return invalid;
+      plans.push(plan.summary);
+    }
+  } catch {
+    return invalid;
+  }
+  try {
+    return { kind: "ready", recommendation: compareProposals(plans) };
+  } catch {
+    return { kind: "error", reason: "engine" };
+  }
 }
 
 /** One local draft. Supply a trusted worker adapter to run the same assessment asynchronously. */

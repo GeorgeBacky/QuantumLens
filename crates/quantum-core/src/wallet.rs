@@ -2,6 +2,7 @@
 //! Derive a fresh plan from the selected transaction after each edit. Keep addresses,
 //! amounts, memos, keys and persistent identifiers out of this summary.
 use crate::proposal::{Assessment, Pool, Proposal, assess_proposal};
+use crate::recommendation::{MAX_CANDIDATES, PrivacyRecommendation, recommend_payment};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -104,6 +105,33 @@ impl std::error::Error for WalletPlanError {}
 /// # Ok::<(), WalletPlanError>(())
 /// ```
 pub fn assess_wallet_plan(plan: &WalletPlan) -> Result<Assessment, WalletPlanError> {
+    let (proposal, _) = wallet_input(plan)?;
+    assess_proposal(&proposal).ok_or(WalletPlanError::Invalid)
+}
+
+/// Compare alternative plans for one mainnet payment, keeping all payment
+/// indices inside the wallet adapter. Every plan needs the same display order.
+/// The wallet must confirm the same intent, amounts and recipients separately.
+pub fn recommend_wallet_payment(
+    plans: &[WalletPlan],
+) -> Result<PrivacyRecommendation, WalletPlanError> {
+    if !(2..=MAX_CANDIDATES).contains(&plans.len()) {
+        return Err(WalletPlanError::Invalid);
+    }
+    let mut proposals = Vec::with_capacity(plans.len());
+    let mut order = None;
+    for plan in plans {
+        let (proposal, rows) = wallet_input(plan)?;
+        if order.is_some_and(|expected| rows != expected) {
+            return Err(WalletPlanError::Invalid);
+        }
+        order = Some(rows);
+        proposals.push(proposal);
+    }
+    recommend_payment(&proposals).ok_or(WalletPlanError::Invalid)
+}
+
+fn wallet_input(plan: &WalletPlan) -> Result<(Proposal, &[u64]), WalletPlanError> {
     use WalletPlanError::*;
     let WalletPlan {
         network: WalletNetwork::Mainnet,
@@ -145,12 +173,14 @@ pub fn assess_wallet_plan(plan: &WalletPlan) -> Result<Assessment, WalletPlanErr
     if change.iter().any(|entry| entry.ephemeral) {
         return Err(Ephemeral);
     }
-    assess_proposal(&Proposal {
-        inputs: inputs.clone(),
-        recipients,
-        change: change.iter().map(|entry| entry.pool).collect(),
-    })
-    .ok_or(Invalid)
+    Ok((
+        Proposal {
+            inputs: inputs.clone(),
+            recipients,
+            change: change.iter().map(|entry| entry.pool).collect(),
+        },
+        display_order,
+    ))
 }
 
 #[cfg(test)]
@@ -186,6 +216,37 @@ mod tests {
         assert_eq!(report.recipients[1].address, Public);
         assert_eq!(report.recipients[1].amount, Public);
         assert_eq!(report.change, [Hidden]);
+    }
+
+    #[test]
+    fn compares_local_rows_only_when_display_indices_match() {
+        let plan = |step: Value| -> WalletPlan {
+            from_value(json!({"network": "mainnet", "steps": [step]})).unwrap()
+        };
+        let mut public = payment();
+        public["payments"][1]["pool"] = json!("transparent");
+        let mut private = payment();
+        private["payments"][0]["pool"] = json!("ironwood");
+        private["payments"].as_array_mut().unwrap().reverse();
+        let check = |other: Value| recommend_wallet_payment(&[plan(public.clone()), plan(other)]);
+        let review = check(private.clone()).unwrap();
+        assert_eq!(review.recommended_index, Some(1));
+        assert_eq!(review.comparisons[0].right_advantages.len(), 4);
+        let mut unmatched = private.clone();
+        unmatched["displayOrder"] = json!([2, 9]);
+        assert_eq!(check(unmatched).unwrap_err(), Invalid);
+        let mut renamed = private.clone();
+        renamed["displayOrder"][0] = json!(3);
+        renamed["payments"][0]["index"] = json!(3);
+        assert_eq!(check(renamed).unwrap_err(), Invalid);
+        private["change"][0]["ephemeral"] = json!(true);
+        assert_eq!(check(private).unwrap_err(), Ephemeral);
+        assert_eq!(check(json!({"kind":"linked"})).unwrap_err(), Linked);
+        assert_eq!(recommend_wallet_payment(&[]).unwrap_err(), Invalid);
+        assert_eq!(
+            recommend_wallet_payment(&vec![plan(payment()); 9]).unwrap_err(),
+            Invalid
+        );
     }
 
     #[test]
