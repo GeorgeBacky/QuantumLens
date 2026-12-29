@@ -95,9 +95,19 @@ test("wallet guide and developer tools fit small screens and keep simulator inpu
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 710 });
-  await page.goto("/simulator/");
-  await page.waitForLoadState("networkidle");
-  await page.getByLabel("Amount (optional)").fill("0.02347189");
+  const scripts = Promise.withResolvers<void>();
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const amount = page.getByLabel("Amount (optional)");
+  try {
+    await page.goto("/simulator/", { waitUntil: "commit" });
+    await expect(amount).toBeDisabled();
+  } finally {
+    scripts.resolve();
+  }
+  await amount.fill("0.02347189");
   for (const name of ["Developers", "Check wallet support and pool migrations"]) {
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(

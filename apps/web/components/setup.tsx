@@ -87,11 +87,16 @@ export function Setup({
   onResult: () => void;
 }) {
   const { draft, edit, commit } = useSession();
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<"amount" | "engine" | null>(null);
   const [busy, setBusy] = useState(false);
   const cancel = useRef<() => void>(undefined);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => () => cancel.current?.(), []);
+  useEffect(() => {
+    // A value entered before hydration would never reach the in-memory draft.
+    setReady(true);
+    return () => cancel.current?.();
+  }, []);
   useEffect(() => {
     // The disabled fieldset must be enabled again before focus can return.
     if (!busy && error === "amount") input.current?.focus();
@@ -132,7 +137,7 @@ export function Setup({
           Reset
         </Button>
       </div>
-      <fieldset className="setup-body" disabled={busy}>
+      <fieldset className="setup-body" disabled={!ready || busy}>
         <div className="routes">
           <Picker
             label="Send from"
