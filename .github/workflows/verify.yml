@@ -54,6 +54,7 @@ jobs:
         run: |
           cargo fetch --locked --target wasm32-unknown-unknown
           pnpm verify:sdk
+          pnpm test:registry
           cargo package --locked -p quantum-core
           cmp LICENSE packages/core/LICENSE
           cmp LICENSE crates/quantum-core/LICENSE

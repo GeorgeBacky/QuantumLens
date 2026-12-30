@@ -35,6 +35,7 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
           rustfmt --edition 2024 --check integrations/zkool/quantumlens.rs integrations/zkool/trial.rs
+          node integrations/zkool/wallet.mjs "$RUNNER_TEMP/zkool"
           node integrations/zkool/prepare.mjs
           cargo fetch --locked --manifest-path integrations/zkool/target/trial/Cargo.toml
       - name: Exercise the planner and local reviews on synthetic inputs

@@ -6,7 +6,19 @@ Local Zcash visibility checks for mainnet. The TypeScript package bundles a sync
 
 ## Try the Open Source Developer Alpha
 
-Build from a trusted source checkout. The SDK has no independent security audit. These examples use fictional plans and run locally without a wallet, browser or node connection.
+The SDK has no independent security audit. These examples use fictional plans and run locally without a wallet, browser or node connection.
+
+Check the [registry verification guide](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/REGISTRY.md) before installing. For a verified npm release, pin the exact alpha in an ESM project with Node.js 22.18 or later.
+
+```sh
+npm install --save-exact @quantumlens/core@0.2.0-alpha.8
+node node_modules/@quantumlens/core/examples/review.mjs
+node node_modules/@quantumlens/core/examples/recommend.mjs
+```
+
+### Build from source
+
+If you cannot verify a published release, build from a trusted checkout.
 
 Use Node.js 22.18 or later, pnpm 11.25.0, Rust with rustup and a native linker. From the repository root, install the WebAssembly target and the CLI version that matches the locked Rust dependency.
 

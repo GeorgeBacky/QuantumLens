@@ -1,0 +1,599 @@
+diff --git a/rust/src/api/coin.rs b/rust/src/api/coin.rs
+index db0a509..63ef04b 100644
+--- a/rust/src/api/coin.rs
++++ b/rust/src/api/coin.rs
+@@ -45,0 +46,2 @@ pub struct Coin {
++    /// Ephemeral confirmation state. Reopening a wallet starts a fresh set.
++    pub(crate) payment_reviews: Arc<crate::pay::reviews::Reviews>,
+@@ -116,0 +119 @@ impl Coin {
++                payment_reviews: Default::default(),
+@@ -884,0 +888 @@ impl Coin {
++            payment_reviews: Default::default(),
+diff --git a/rust/src/api/pay.rs b/rust/src/api/pay.rs
+index a329ab9..d2427be 100644
+--- a/rust/src/api/pay.rs
++++ b/rust/src/api/pay.rs
+@@ -11 +11 @@ use crate::{
+-        plan::{plan_transaction, PaymentRequest, PlanMode},
++        plan::{plan_with_review, PaymentRequest, PlanMode},
+@@ -54,0 +55,35 @@ pub async fn prepare(
++    let (package, _) = prepare_payment(recipients, options, account, c).await?;
++    Ok(package)
++}
++
++/// Only used between local preparation and confirmation. Neither the review
++/// nor its single-use handle is part of the PCZT or its transport format.
++#[derive(Clone)]
++pub struct ReviewedPayment {
++    pub package: PcztPackage,
++    pub token: String,
++    pub review: Option<String>,
++}
++
++#[cfg_attr(feature = "flutter", frb)]
++pub async fn prepare_reviewed(
++    recipients: &[Recipient],
++    options: PaymentOptions,
++    account: u32,
++    c: &Coin,
++) -> Result<ReviewedPayment> {
++    let (package, review) = prepare_payment(recipients, options, account, c).await?;
++    crate::pay::reviews::bind(c, account, package, review)
++}
++
++#[cfg_attr(feature = "flutter", frb(sync))]
++pub fn discard_payment_review(token: String, c: &Coin) {
++    crate::pay::reviews::discard(c, &token);
++}
++
++async fn prepare_payment(
++    recipients: &[Recipient],
++    options: PaymentOptions,
++    account: u32,
++    c: &Coin,
++) -> Result<(PcztPackage, Option<String>)> {
+@@ -73 +108 @@ pub async fn prepare(
+-        plan_transaction(network, &mut *connection, &mut client, account, &request, &mode).await
++        plan_with_review(network, &mut *connection, &mut client, account, &request, &mode).await
+@@ -77,0 +113,37 @@ pub async fn prepare(
++/// Consume the displayed draft before touching prover parameters or keys.
++/// The wallet still chooses the signer, validates and signs in the usual way.
++#[cfg(any(test, feature = "flutter"))]
++pub(crate) async fn sign_checked<S: crate::Sink<SigningEvent> + Sync>(
++    c: &Coin,
++    account: u32,
++    payment: ReviewedPayment,
++    sink: &S,
++) -> Result<PcztPackage> {
++    let ReviewedPayment { package, token, review } = payment;
++    crate::pay::reviews::consume(c, account, &package, &token, review.as_deref())?;
++    crate::pay::plan::ensure_sapling_params_for(c, &package).await?;
++    let mut connection = c.get_connection().await?;
++    crate::pay::sign::sign(&c.network(), &mut connection, account, package, sink).await
++}
++
++#[cfg(feature = "flutter")]
++#[frb]
++pub async fn sign_reviewed_transaction(
++    sink: StreamSink<SigningEvent>,
++    package: PcztPackage,
++    account: u32,
++    c: &Coin,
++    token: String,
++    review: Option<String>,
++) -> Result<()> {
++    let c = c.clone();
++    tokio::spawn(async move {
++        let payment = ReviewedPayment { package, token, review };
++        match sign_checked(&c, account, payment, &sink).await {
++            Ok(package) => sink.send(SigningEvent::Result(package)).await,
++            Err(e) => sink.send_error(e.context("Cannot sign the transaction")).await,
++        }
++    });
++    Ok(())
++}
++
+diff --git a/rust/src/pay/mod.rs b/rust/src/pay/mod.rs
+index 423cf7d..47eddbb 100644
+--- a/rust/src/pay/mod.rs
++++ b/rust/src/pay/mod.rs
+@@ -27,0 +28,3 @@ pub mod prepare;
++#[allow(dead_code)] // The standalone planner trial also exercises compare().
++mod quantumlens;
++pub(crate) mod reviews;
+diff --git a/rust/src/pay/plan.rs b/rust/src/pay/plan.rs
+index b12f25b..64faa86 100644
+--- a/rust/src/pay/plan.rs
++++ b/rust/src/pay/plan.rs
+@@ -765,3 +765,2 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+-        "plan: calling select_notes — {} input notes, {} outputs, migration={}, recipient_pays_fee={}, first_recipient={}",
+-        select_notes_input.len(), select_outputs.len(), migration, recipient_pays_fee,
+-        recipients.first().map(|r| r.amount).unwrap_or(0)
++        "plan: calling select_notes — {} input notes, {} outputs, migration={}, recipient_pays_fee={}",
++        select_notes_input.len(), select_outputs.len(), migration, recipient_pays_fee
+@@ -769,3 +767,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+-    for o in &select_outputs {
+-        info!("plan: output pool={} amount={}", o.pool, o.amount);
+-    }
+@@ -1017,16 +1012,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+-    info!(
+-        "change: {}, pool: {change_pool}, fee: {}",
+-        to_zec(change),
+-        to_zec(fee)
+-    );
+-
+-    // ── Log outputs ──────────────────────────────────────────────────────
+-    for r in &recipient_states {
+-        info!(
+-            "address: {}, pool: {}, amount: {}",
+-            r.recipient.address,
+-            r.pool_mask.to_best_pool().unwrap(),
+-            to_zec(r.recipient.amount)
+-        );
+-    }
+-
+@@ -1072,0 +1053,14 @@ pub async fn plan_transaction(
++    let (package, _) = plan_with_review(network, connection, client, account, request, mode).await?;
++    Ok(package)
++}
++
++/// Keep the review and the built package together. A PCZT's display outputs
++/// alone cannot identify change, or recover the original recipient order.
++pub(crate) async fn plan_with_review(
++    network: &Network,
++    connection: &mut SqliteConnection,
++    client: &mut Client,
++    account: u32,
++    request: &PaymentRequest,
++    mode: &PlanMode<'_>,
++) -> Result<(PcztPackage, Option<String>)> {
+@@ -1125 +1119,18 @@ pub async fn plan_transaction(
+-    assemble_pczt(network, height, plan, &material, issuance, category, expiry_delta)
++    let review = review_for_plan(network, height, mode, request.recipients.len(), &plan)?;
++    let package = assemble_pczt(network, height, plan, &material, issuance, category, expiry_delta)?;
++    Ok((package, review))
++}
++
++fn review_for_plan(
++    network: &Network,
++    height: u32,
++    mode: &PlanMode<'_>,
++    recipient_count: usize,
++    plan: &PlanOutputs,
++) -> Result<Option<String>> {
++    // An unsupported plan is explicitly unavailable, never a reassuring
++    // default. Only the SDK's pool-based assessment and notices go to Dart.
++    Ok(super::quantumlens::review(network, height, mode, recipient_count, plan)
++        .ok()
++        .map(|report| serde_json::to_string(&report))
++        .transpose()?)
+@@ -2090 +2101 @@ pub(crate) mod tests {
+-        fn utxo(network: &Network) -> Utxo {
++        pub(crate) fn utxo(network: &Network) -> Utxo {
+@@ -2108 +2119 @@ pub(crate) mod tests {
+-        fn recipient_address(network: &Network) -> String {
++        pub(crate) fn recipient_address(network: &Network) -> String {
+@@ -3052,0 +3064,25 @@ pub(crate) mod tests {
++        #[test]
++        fn quantumlens_reviews_resolved_ironwood_and_omits_private_payment_details() -> Result<()> {
++            let network = net();
++            let address = ua_orchard();
++            let mut payee = recipient(&address, 123_456);
++            payee.user_memo = Some("fixture-memo".to_owned());
++            let mut input = note(1, 3, 1_000_000, 100);
++            input.asset_base = vec![0; 32];
++            let mut args = plan_inputs(&network, pools(vec![input]), vec![payee]);
++            let height = 3_685_000;
++            args.height = height;
++            let plan = plan_outputs(args)?;
++            let json = review_for_plan(&network, height, &PlanMode::Standard, 1, &plan)?.unwrap();
++            assert!(!json.contains(&address));
++            assert!(!json.contains("fixture-memo") && !json.contains("123456"));
++            let report: serde_json::Value = serde_json::from_str(&json)?;
++            assert_eq!(report["assessment"]["sender"], "hidden");
++            assert_eq!(report["assessment"]["change"][0], "hidden");
++            assert_eq!(report["notices"][0]["code"], "samePool");
++            assert!(review_for_plan(&network, height - 1, &PlanMode::Standard, 1, &plan)?.is_none());
++            assert!(review_for_plan(&network, height, &PlanMode::ShieldOneAddress, 1, &plan)?.is_none());
++            assert!(review_for_plan(&network, height, &PlanMode::Standard, 2, &plan)?.is_none());
++            Ok(())
++        }
++
+diff --git a/rust/src/pay/reviews.rs b/rust/src/pay/reviews.rs
+new file mode 100644
+index 0000000..6fa3f7b
+--- /dev/null
++++ b/rust/src/pay/reviews.rs
+@@ -0,0 +1,111 @@
++//! Short-lived confirmation state for this open wallet. No package bytes,
++//! addresses, transaction identifiers, or reports are retained in the map.
++use std::{
++    collections::HashMap,
++    sync::Mutex,
++    time::{Duration, Instant},
++};
++
++use anyhow::{anyhow, ensure, Result};
++
++use crate::api::{
++    coin::Coin,
++    pay::{pack_transaction, PcztPackage, ReviewedPayment, PCZT_MAX_BYTES},
++};
++
++const LIFETIME: Duration = Duration::from_secs(10 * 60);
++const MAX_PENDING: usize = 16;
++const STALE: &str = "This payment changed or expired. Prepare it again before signing.";
++
++struct Draft {
++    created: Instant,
++    digest: blake3::Hash,
++}
++
++#[derive(Default)]
++pub(crate) struct Reviews(Mutex<HashMap<String, Draft>>);
++
++/// Bind every field, including the signing indices and wallet metadata.
++/// A txid alone would miss changes to the package outside transaction effects.
++fn digest(
++    c: &Coin,
++    account: u32,
++    package: &PcztPackage,
++    review: Option<&str>,
++) -> Result<blake3::Hash> {
++    ensure!(package.pczt.len() <= PCZT_MAX_BYTES, STALE);
++    let bytes = pack_transaction(package)?;
++    ensure!(bytes.len() <= PCZT_MAX_BYTES, STALE);
++    let mut hash = blake3::Hasher::new();
++    hash.update(b"zkool/payment-review/v1");
++    hash.update(&[c.coin()]);
++    hash.update(&account.to_le_bytes());
++    hash.update(&(bytes.len() as u64).to_le_bytes());
++    hash.update(&bytes);
++    hash.update(&[u8::from(review.is_some())]);
++    if let Some(review) = review {
++        hash.update(review.as_bytes());
++    }
++    Ok(hash.finalize())
++}
++
++pub(crate) fn bind(
++    c: &Coin,
++    account: u32,
++    package: PcztPackage,
++    review: Option<String>,
++) -> Result<ReviewedPayment> {
++    ensure!(!package.can_broadcast, STALE);
++    let digest = digest(c, account, &package, review.as_deref())?;
++    let token = hex::encode(rand::random::<[u8; 16]>());
++    let mut pending = c.payment_reviews.0.lock().map_err(|_| anyhow!(STALE))?;
++    pending.retain(|_, d| d.created.elapsed() < LIFETIME);
++    ensure!(
++        pending.len() < MAX_PENDING && !pending.contains_key(&token),
++        "Too many pending confirmations. Close a payment or wait for it to expire."
++    );
++    pending.insert(
++        token.clone(),
++        Draft {
++            created: Instant::now(),
++            digest,
++        },
++    );
++    Ok(ReviewedPayment {
++        package,
++        token,
++        review,
++    })
++}
++
++pub(crate) fn discard(c: &Coin, token: &str) {
++    if let Ok(mut pending) = c.payment_reviews.0.lock() {
++        pending.remove(token);
++    }
++}
++
++/// Remove atomically, even on a failed comparison. Matching only checks
++/// freshness and integrity. It cannot grant signing rights.
++pub(crate) fn consume(
++    c: &Coin,
++    account: u32,
++    package: &PcztPackage,
++    token: &str,
++    review: Option<&str>,
++) -> Result<()> {
++    let draft = c
++        .payment_reviews
++        .0
++        .lock()
++        .map_err(|_| anyhow!(STALE))?
++        .remove(token)
++        .ok_or_else(|| anyhow!(STALE))?;
++    ensure!(
++        draft.created.elapsed() < LIFETIME && draft.digest == digest(c, account, package, review)?,
++        STALE
++    );
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/rust/src/pay/reviews/tests.rs b/rust/src/pay/reviews/tests.rs
+new file mode 100644
+index 0000000..5d6e376
+--- /dev/null
++++ b/rust/src/pay/reviews/tests.rs
+@@ -0,0 +1,275 @@
++use super::*;
++use crate::api::coin::Network;
++use crate::api::pay::{discard_payment_review, sign_checked};
++use crate::lwd::CompactBlock;
++use crate::pay::plan::{
++    extract_transaction, pczt_txid, plan_with_review,
++    tests::assembly::{self, transparent_package},
++    PaymentRequest, PlanMode,
++};
++use tokio_stream::wrappers::ReceiverStream;
++use zcash_primitives::transaction::Transaction;
++
++fn draft(c: &Coin) -> ReviewedPayment {
++    bind(c, 1, transparent_package(), Some("example".to_owned())).unwrap()
++}
++
++fn check(c: &Coin, account: u32, draft: &ReviewedPayment) -> Result<()> {
++    consume(
++        c,
++        account,
++        &draft.package,
++        &draft.token,
++        draft.review.as_deref(),
++    )
++}
++
++#[test]
++fn quantumlens_checks_the_full_package_and_review_and_burns_a_failed_attempt() {
++    let c = Coin::new(Some(2));
++    for edit in [
++        |d: &mut ReviewedPayment| d.package.pczt[0] ^= 1,
++        |d: &mut ReviewedPayment| d.package.category = None,
++        |d: &mut ReviewedPayment| d.package.can_broadcast = true,
++        |d: &mut ReviewedPayment| d.package.n_spends[0] += 1,
++        |d: &mut ReviewedPayment| d.package.orchard_indices.push(0),
++        |d: &mut ReviewedPayment| d.review = None,
++        |d: &mut ReviewedPayment| d.review = Some("different".to_owned()),
++    ] {
++        let original = draft(&c);
++        let mut changed = original.clone();
++        edit(&mut changed);
++        assert!(check(&c, 1, &changed).is_err());
++        assert!(check(&c, 1, &original).is_err());
++    }
++}
++
++#[test]
++fn quantumlens_scopes_to_wallet_network_account_and_attempt() {
++    let c = Coin::new(Some(2));
++    let other = Coin::new(Some(2));
++    let payment = draft(&c);
++    assert!(check(&other, 1, &payment).is_err());
++    assert!(check(&c, 2, &payment).is_err());
++    let payment = draft(&c);
++    assert!(check(
++        &Coin {
++            coin: 0,
++            ..c.clone()
++        },
++        1,
++        &payment
++    )
++    .is_err());
++    let payment = draft(&c);
++    discard_payment_review(payment.token.clone(), &c);
++    assert!(check(&c, 1, &payment).is_err());
++    let payment = draft(&c);
++    let mut pending = c.payment_reviews.0.lock().unwrap();
++    pending.get_mut(&payment.token).unwrap().created -= LIFETIME;
++    drop(pending);
++    assert!(check(&c, 1, &payment).is_err());
++}
++
++#[test]
++fn quantumlens_unavailable_is_still_single_use() {
++    let c = Coin::new(Some(2));
++    let payment = bind(&c, 1, transparent_package(), None).unwrap();
++    let mut competing = vec![];
++    for _ in 0..2 {
++        let c = c.clone();
++        let payment = payment.clone();
++        competing.push(std::thread::spawn(move || check(&c, 1, &payment).is_ok()));
++    }
++    let successes = competing
++        .into_iter()
++        .map(|t| t.join().unwrap())
++        .filter(|&ok| ok)
++        .count();
++    assert_eq!(successes, 1);
++}
++
++#[test]
++fn quantumlens_never_evicts_an_active_draft_to_register_another() {
++    let c = Coin::new(Some(2));
++    let package = transparent_package();
++    for _ in 0..MAX_PENDING {
++        bind(&c, 1, package.clone(), None).unwrap();
++    }
++    assert!(bind(&c, 1, package, None).is_err());
++}
++
++/// The first target block is NU8. Only the tip and empty tree frontiers
++/// are needed. Any other request, including a broadcast, fails the test.
++struct Chain;
++const TIP: u32 = 3_684_999;
++
++#[tonic::async_trait]
++impl crate::net::LwdServer for Chain {
++    type CompactBlockStream = ReceiverStream<Result<CompactBlock>>;
++    type TransactionStream = ReceiverStream<Result<(u32, Transaction, usize)>>;
++
++    async fn latest_height(&mut self) -> Result<u32> {
++        Ok(TIP)
++    }
++    async fn tree_state(&mut self, height: u32) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
++        assert_eq!(height, TIP);
++        Ok((vec![], vec![], vec![]))
++    }
++    async fn post_transaction(&mut self, _: u32, _: &[u8]) -> Result<String> {
++        panic!("no broadcast in an offline signing test")
++    }
++    async fn block(&mut self, _: &Network, _: u32) -> Result<CompactBlock> {
++        unreachable!()
++    }
++    async fn block_range(
++        &mut self,
++        _: &Network,
++        _: u32,
++        _: u32,
++    ) -> Result<Self::CompactBlockStream> {
++        unreachable!()
++    }
++    async fn transaction(&mut self, _: &Network, _: &[u8]) -> Result<(u32, Transaction)> {
++        unreachable!()
++    }
++    async fn taddress_txs(
++        &mut self,
++        _: &Network,
++        _: &str,
++        _: u32,
++        _: u32,
++    ) -> Result<Self::TransactionStream> {
++        unreachable!()
++    }
++    async fn mempool_stream(&mut self, _: &Network) -> Result<Self::TransactionStream> {
++        unreachable!()
++    }
++}
++
++/// Build and sign using a fabricated outpoint and the public test fixture's
++/// key. The only database is in memory. Coin rejects all network requests.
++#[tokio::test]
++async fn quantumlens_plans_reviews_and_signs_offline() -> Result<()> {
++    let mut c = Coin::new(Some(0)).set_offline(true)?;
++    c.pool = Some(
++        sqlx::sqlite::SqlitePoolOptions::new()
++            .max_connections(1)
++            .connect("sqlite::memory:")
++            .await?,
++    );
++    let network = c.network();
++    let utxo = assembly::utxo(&network);
++    let mut db = c.get_connection().await?;
++    crate::db::create_schema(&mut db).await?;
++    sqlx::query(
++        "INSERT INTO accounts(id_account, name, aindex, dindex, def_dindex, birth,
++          position, use_internal, hidden, saved, hw)
++          VALUES (1, 'fixture', 0, ?, 0, 0, 0, FALSE, FALSE, FALSE, 0)",
++    )
++    .bind(utxo.dindex)
++    .execute(&mut *db)
++    .await?;
++    sqlx::query(
++        "INSERT INTO transparent_address_accounts(id_taddress,account,scope,dindex,sk,pk,address)
++          VALUES (1,1,0,?,?,?,?)",
++    )
++    .bind(utxo.dindex)
++    .bind(vec![1u8; 32])
++    .bind(utxo.pubkey_bytes())
++    .bind(&utxo.address)
++    .execute(&mut *db)
++    .await?;
++    sqlx::query("INSERT INTO sync_heights(account,pool,height) VALUES(1,0,?)")
++        .bind(TIP)
++        .execute(&mut *db)
++        .await?;
++    sqlx::query(
++        "INSERT INTO notes(height,account,pool,nullifier,tx,value,taddress)
++         VALUES(100,1,0,?,1,?,1)",
++    )
++    .bind(crate::sync::chain_log::outpoint_key(&utxo.outpoint))
++    .bind(utxo.amount as i64)
++    .execute(&mut *db)
++    .await?;
++    let request = PaymentRequest {
++        recipients: vec![crate::pay::Recipient {
++            address: assembly::recipient_address(&network),
++            amount: 100_000,
++            ..Default::default()
++        }],
++        src_pools: crate::pay::pool::ALL_POOLS,
++        ..Default::default()
++    };
++    let mut chain: crate::Client = Box::new(Chain);
++    let (package, review) = plan_with_review(
++        &network,
++        &mut db,
++        &mut chain,
++        1,
++        &request,
++        &PlanMode::Standard,
++    )
++    .await?;
++    drop(db);
++
++    let payment = bind(&c, 1, package, review)?;
++    let json = payment.review.as_ref().unwrap();
++    assert!(!json.contains(&utxo.address));
++    assert!(!json.contains(&request.recipients[0].address));
++    assert!(!json.contains("100000"));
++    let report: serde_json::Value = serde_json::from_str(json)?;
++    assert_eq!(report["assessment"]["sender"], "public");
++    assert_eq!(report["assessment"]["recipients"][0]["amount"], "public");
++    assert_eq!(report["assessment"]["change"][0], "public");
++    assert_eq!(report["notices"][0]["code"], "publicSender");
++    let before = pczt_txid(&payment.package)?;
++    let signed = sign_checked(&c, 1, payment.clone(), &()).await?;
++    assert!(signed.can_broadcast);
++    assert!(signed.pczt != payment.package.pczt);
++    assert!(pczt_txid(&signed)? == before);
++    // Verify the actual DER signature in the extracted P2PKH input against
++    // the original unsigned package and the fixture's expected public key.
++    let bytes = extract_transaction(&signed).await?;
++    let tx =
++        crate::net::read_transaction(&mut &bytes[..], zcash_protocol::consensus::BranchId::Nu8)?;
++    assert!(tx.txid() == before);
++    let inputs = tx.transparent_bundle().unwrap().vin();
++    assert_eq!(inputs.len(), 1);
++    let script = &inputs[0].script_sig().0 .0;
++    let pushed = usize::from(script[0]);
++    assert_eq!(script[pushed], 1); // SIGHASH_ALL
++    assert_eq!(script[pushed + 1], 33);
++    assert!(script[pushed + 2..] == utxo.pubkey.serialize());
++    let signature = secp256k1::ecdsa::Signature::from_der(&script[1..pushed])?;
++    let unsigned = pczt::Pczt::parse(&payment.package.pczt).unwrap();
++    let sighash = pczt::roles::signer::Signer::new(unsigned)
++        .unwrap()
++        .transparent_sighash(0)
++        .unwrap();
++    signature.verify(secp256k1::Message::from_digest(sighash), &utxo.pubkey)?;
++    assert!(sign_checked(&c, 1, payment, &()).await.is_err());
++    // Even a fresh, matching review gives a watch-only wallet no keys.
++    sqlx::query("UPDATE transparent_address_accounts SET sk=NULL")
++        .execute(&c.get_pool()?)
++        .await?;
++    let mut db = c.get_connection().await?;
++    let (package, review) = plan_with_review(
++        &network,
++        &mut db,
++        &mut chain,
++        1,
++        &request,
++        &PlanMode::Standard,
++    )
++    .await?;
++    drop(db);
++    assert!(!package.can_sign && review.is_some());
++    let unsigned = bind(&c, 1, package, review)?;
++    let error = sign_checked(&c, 1, unsigned, &()).await.unwrap_err();
++    assert!(matches!(
++        error.downcast_ref::<crate::pay::error::Error>(),
++        Some(crate::pay::error::Error::NoSigningKey)
++    ));
++    Ok(())
++}

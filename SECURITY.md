@@ -44,6 +44,8 @@ The repository owner triages reports against `main`, coordinates fixes privately
 
 ## Release verification
 
+For npm and crates.io use the [registry checks](docs/REGISTRY.md). They cover the public package identity, version, provenance and archive digests. The detached signature procedure below applies to the separate offline distribution.
+
 The local alpha has no published signing identity. Matching checksums detect differences against a trusted reference. A downloaded checksum alone cannot authenticate its own publisher.
 
 For a future approved release, copy the two named artifacts and `quantumlens-release.json` into a fresh staging directory outside the site. Independently rebuild and compare both outputs. A designated signer can sign the exact inventory bytes outside the application, using an Ed25519 release key and a raw detached signature. The following example uses [OpenSSL 3](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/) in that staging directory.

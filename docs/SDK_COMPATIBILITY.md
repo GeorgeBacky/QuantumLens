@@ -1,6 +1,6 @@
 # SDK compatibility policy
 
-QuantumLens is a source-only Developer Alpha. Pin a reviewed Git revision and keep its lockfiles. Build the Rust engine and TypeScript package from the same checkout. Matching version strings alone do not identify a build. No npm or crates.io package is an official distribution yet.
+QuantumLens is a source-only Developer Alpha. Pin a reviewed Git revision and keep its lockfiles. Build the Rust engine and TypeScript package from the same checkout. Matching version strings alone do not identify a build. No npm or crates.io package is an official distribution yet. The [registry procedure](REGISTRY.md) covers separately staged release candidates.
 
 ## What wallet developers can rely on
 
