@@ -318,10 +318,10 @@ index 0000000..6fa3f7b
 +mod tests;
 diff --git a/rust/src/pay/reviews/tests.rs b/rust/src/pay/reviews/tests.rs
 new file mode 100644
-index 0000000..5d6e376
+index 0000000..f33414a
 --- /dev/null
 +++ b/rust/src/pay/reviews/tests.rs
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,331 @@
 +use super::*;
 +use crate::api::coin::Network;
 +use crate::api::pay::{discard_payment_review, sign_checked};
@@ -471,10 +471,24 @@ index 0000000..5d6e376
 +    }
 +}
 +
-+/// Build and sign using a fabricated outpoint and the public test fixture's
-+/// key. The only database is in memory. Coin rejects all network requests.
 +#[tokio::test]
 +async fn quantumlens_plans_reviews_and_signs_offline() -> Result<()> {
++    check_offline_payment(Destination::Transparent).await
++}
++
++#[tokio::test]
++async fn quantumlens_plans_reviews_and_signs_shielding_offline() -> Result<()> {
++    check_offline_payment(Destination::Ironwood).await
++}
++
++enum Destination {
++    Transparent,
++    Ironwood,
++}
++
++/// Build and sign using a fabricated outpoint and the public test fixture's
++/// key. The only database is in memory. Coin rejects all network requests.
++async fn check_offline_payment(destination: Destination) -> Result<()> {
 +    let mut c = Coin::new(Some(0)).set_offline(true)?;
 +    c.pool = Some(
 +        sqlx::sqlite::SqlitePoolOptions::new()
@@ -516,9 +530,38 @@ index 0000000..5d6e376
 +    .bind(utxo.amount as i64)
 +    .execute(&mut *db)
 +    .await?;
++    let (address, pool, fee, visibility, amount, notice) = match destination {
++        Destination::Transparent => (
++            assembly::recipient_address(&network),
++            0,
++            2_000,
++            "public",
++            "public",
++            "publicRecipient",
++        ),
++        Destination::Ironwood => {
++            // Same synthetic receiver as the Flutter shielding test. At
++            // this target height the shared receiver resolves to Ironwood.
++            let key = orchard::keys::SpendingKey::from_bytes([7u8; 32])
++                .into_option()
++                .unwrap();
++            let receiver = orchard::keys::FullViewingKey::from(&key)
++                .address_at(0u32, orchard::keys::Scope::External);
++            let address = zcash_keys::address::UnifiedAddress::from_receivers(
++                Some(receiver),
++                None,
++                None,
++                None,
++                None,
++            )
++            .unwrap()
++            .encode(&network);
++            (address, 3, 3_000, "hidden", "inferable", "shielding")
++        }
++    };
 +    let request = PaymentRequest {
 +        recipients: vec![crate::pay::Recipient {
-+            address: assembly::recipient_address(&network),
++            address,
 +            amount: 100_000,
 +            ..Default::default()
 +        }],
@@ -538,15 +581,24 @@ index 0000000..5d6e376
 +    drop(db);
 +
 +    let payment = bind(&c, 1, package, review)?;
++    let shown = crate::pay::TxPlan::from_package(&network, &payment.package)?;
++    assert_eq!(shown.fee, fee);
++    assert!(shown.outputs.iter().any(|o| o.pool == pool
++        && o.address == request.recipients[0].address
++        && o.amount == 100_000));
 +    let json = payment.review.as_ref().unwrap();
 +    assert!(!json.contains(&utxo.address));
 +    assert!(!json.contains(&request.recipients[0].address));
 +    assert!(!json.contains("100000"));
 +    let report: serde_json::Value = serde_json::from_str(json)?;
 +    assert_eq!(report["assessment"]["sender"], "public");
-+    assert_eq!(report["assessment"]["recipients"][0]["amount"], "public");
++    assert_eq!(report["assessment"]["recipients"][0]["address"], visibility);
++    assert_eq!(report["assessment"]["recipients"][0]["amount"], amount);
 +    assert_eq!(report["assessment"]["change"][0], "public");
 +    assert_eq!(report["notices"][0]["code"], "publicSender");
++    assert_eq!(report["notices"][1]["code"], notice);
++    assert_eq!(report["notices"][2]["code"], "publicChange");
++    assert_eq!(report["notices"][3]["code"], "publicFee");
 +    let before = pczt_txid(&payment.package)?;
 +    let signed = sign_checked(&c, 1, payment.clone(), &()).await?;
 +    assert!(signed.can_broadcast);
@@ -558,6 +610,10 @@ index 0000000..5d6e376
 +    let tx =
 +        crate::net::read_transaction(&mut &bytes[..], zcash_protocol::consensus::BranchId::Nu8)?;
 +    assert!(tx.txid() == before);
++    assert_eq!(
++        tx.ironwood_bundle().is_some(),
++        matches!(destination, Destination::Ironwood)
++    );
 +    let inputs = tx.transparent_bundle().unwrap().vin();
 +    assert_eq!(inputs.len(), 1);
 +    let script = &inputs[0].script_sig().0 .0;

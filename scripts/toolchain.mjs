@@ -31,11 +31,14 @@ export function buildWasm(...args) {
   const flags = env.CARGO_ENCODED_RUSTFLAGS
     ? env.CARGO_ENCODED_RUSTFLAGS.split("\x1f")
     : (env.RUSTFLAGS ?? "").split(/\s+/).filter(Boolean);
-  for (const [from, to] of [
+  // rustc applies the last matching prefix. A project can be inside HOME
+  // and a CI job can put CARGO_HOME inside the project.
+  const prefixes = [
     [homedir(), "/home-dir"],
     [resolve(root, env.CARGO_HOME || join(homedir(), ".cargo")), "/cargo-src"],
     [resolve(root), "/quantumlens"],
-  ]) {
+  ];
+  for (const [from, to] of prefixes.sort(([a], [b]) => a.length - b.length)) {
     for (const prefix of new Set([from, from.replaceAll("\\", "/")])) {
       flags.push(`--remap-path-prefix=${prefix}=${to}`);
     }

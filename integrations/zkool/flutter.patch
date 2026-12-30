@@ -634,10 +634,10 @@ index 0000000..9850124
 +    seed(Path(sys.argv[1]))
 diff --git a/test/quantumlens_native_test.dart b/test/quantumlens_native_test.dart
 new file mode 100644
-index 0000000..c0bfaeb
+index 0000000..e6ff3f7
 --- /dev/null
 +++ b/test/quantumlens_native_test.dart
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,261 @@
 +// Opt in with QUANTUMLENS_NATIVE_LIB pointing to the matching librlz.
 +// Uses the production Flutter bridge, SQLCipher, planner and software signer.
 +import 'dart:convert';
@@ -663,8 +663,17 @@ index 0000000..c0bfaeb
 +
 +import 'platform_fakes.dart';
 +
-+// Zkool's assembly::recipient_address fixture, using an invented 20-byte hash.
-+const _destination = 't1JL9Q4crEv7KY29jwTRktabfE6nVdjJKwA';
++// Default to Zkool's transparent fixture. --dart-define=QUANTUMLENS_SHIELDING=true
++// selects the Rust test's synthetic unified address, resolved to Ironwood at NU8.
++const _shielding = bool.fromEnvironment('QUANTUMLENS_SHIELDING');
++const _destination = _shielding
++    ? 'u1u4zdvtcrjt4cnffw3shrx440754g0mhr4a7fenck686tfr6rdqy9wu5v39ydpgm4ut37qnlh9kpw9fsp8wcwyu2y2r5stjhj0qwfnmrq'
++    : 't1JL9Q4crEv7KY29jwTRktabfE6nVdjJKwA';
++const _fee = _shielding ? 3000 : 2000;
++const _pool = _shielding ? 3 : 0;
++const _recipientNotice = _shielding
++    ? 'the shielded pool can reveal the amount'
++    : 'address and the amount';
 +const _tip = 3684999;
 +
 +Future<HttpServer> _localChain(List<String> calls) async {
@@ -816,7 +825,13 @@ index 0000000..c0bfaeb
 +    final review = PrivacyReview.parse(draft.review);
 +    expect(review.needsAcknowledgement, isFalse);
 +    expect(review.lines.length, 4);
-+    expect(review.lines[1].$2.contains('address and the amount'), isTrue);
++    expect(review.lines[1].$2.contains(_recipientNotice), isTrue);
++    final report = jsonDecode(draft.review!);
++    expect(report['assessment']['sender'], 'public');
++    expect(report['assessment']['recipients'][0]['address'], _shielding ? 'hidden' : 'public');
++    expect(report['assessment']['recipients'][0]['amount'], _shielding ? 'inferable' : 'public');
++    expect(report['assessment']['change'][0], 'public');
++    expect(report['notices'][1]['code'], _shielding ? 'shielding' : 'publicRecipient');
 +    expect(draft.review!.contains(_destination), isFalse);
 +
 +    final altered = Uint8List.fromList(changed.package.pczt);
@@ -827,8 +842,8 @@ index 0000000..c0bfaeb
 +
 +    final before = toPlan(package: draft.package, c: offline);
 +    expect(before.canSign && !before.canBroadcast, isTrue);
-+    expect(before.fee == BigInt.from(2000), isTrue);
-+    expect(before.outputs.any((o) => o.address == _destination && o.amount == BigInt.from(100000)), isTrue);
++    expect(before.fee == BigInt.from(_fee), isTrue);
++    expect(before.outputs.any((o) => o.pool == _pool && o.address == _destination && o.amount == BigInt.from(100000)), isTrue);
 +    final signed = await _sign(offline, draft);
 +    expect(signed.canBroadcast && !listEquals(signed.pczt, draft.package.pczt), isTrue);
 +    final after = toPlan(package: signed, c: offline);
@@ -856,7 +871,8 @@ index 0000000..c0bfaeb
 +    ));
 +    await _pumpUntil(tester, () => find.byTooltip('Sign and save the transaction').evaluate().isNotEmpty);
 +    expect(find.text('QuantumLens privacy review'), findsOneWidget);
-+    expect(find.text('Fee: ${zatToString(BigInt.from(2000))}'), findsOneWidget);
++    expect(find.text('Fee: ${zatToString(BigInt.from(_fee))}'), findsOneWidget);
++    expect(find.textContaining(_recipientNotice), findsOneWidget);
 +    // Keep address values out of the test reporter even on a mismatch.
 +    final visible = tester.widgetList<Text>(find.byType(Text));
 +    expect(visible.any((text) => text.data == 'Address: $_destination'), isTrue);

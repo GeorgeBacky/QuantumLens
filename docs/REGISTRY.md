@@ -28,6 +28,8 @@ gh attestation verify quantumlens-core-0.2.0-alpha.3.crate \
 
 Start with a clean checkout of the reviewed commit. Use the [SDK build toolchain](../README.md#build-and-run-the-examples), npm and `tar`. Install the locked dependencies and run the SDK checks from the repository root.
 
+Use the same Linux x86-64 build environment as the release workflow for independent checksum comparisons. It uses Ubuntu 24.04, Node 24, npm 11.21.3, pnpm 11.25.0, Rust 1.101.0 and wasm-bindgen 0.2.131. A Windows build can produce different WebAssembly bytes, including different path separators in Rust diagnostics. On Windows, use Ubuntu under WSL for the reference build. You can install and test that exact tarball on either host. Stop if the reference build differs from the workflow digest.
+
 ```sh
 pnpm install --frozen-lockfile
 cargo fetch --locked --target wasm32-unknown-unknown
@@ -69,7 +71,15 @@ An authorized maintainer can instead perform the initial upload interactively fr
 npm publish ./dist/registry/npm/quantumlens-core-0.2.0-alpha.8.tgz --registry=https://registry.npmjs.org/ --access public --tag alpha --ignore-scripts
 ```
 
-**crates.io** uses [Cargo's publishing command](https://doc.rust-lang.org/cargo/commands/cargo-publish.html), which rebuilds the archive. Run the command with `--dry-run` first and confirm that the resulting `target/registry/package/quantumlens-core-0.2.0-alpha.3.crate` matches the staged checksum. Keep the staged files unchanged.
+**crates.io** uses [Cargo's publishing command](https://doc.rust-lang.org/cargo/commands/cargo-publish.html), which rebuilds the archive. Rehearse in a fresh target directory. Cargo 1.101 writes its upload candidate under `package/tmp-crate`. Check the actual upload candidate against the staged archive.
+
+```sh
+recheck=$(mktemp -d)
+cargo publish --dry-run --locked --registry crates-io --manifest-path dist/registry/crates/Cargo.toml --target-dir "$recheck"
+cmp dist/registry/crates/quantumlens-core-0.2.0-alpha.3.crate "$recheck/package/tmp-crate/quantumlens-core-0.2.0-alpha.3.crate"
+```
+
+Only continue after both commands succeed and the staged files still match the approved checksum.
 
 ```sh
 cargo publish --locked --registry crates-io --manifest-path dist/registry/crates/Cargo.toml --target-dir target/registry
