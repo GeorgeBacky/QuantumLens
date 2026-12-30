@@ -4,7 +4,7 @@ This is a reproducible scope for independent review of the Open Source Developer
 
 ## Reproduce the boundary
 
-Start in a clean source checkout and follow the [build guide](../README.md#build-and-run-the-examples). Run `pnpm verify:sdk` and `cargo package --locked -p quantum-core`. Inspect the packed npm and Rust archives separately. Compare the license and third-party notices to the reviewed checkout. Follow [the compatibility policy](SDK_COMPATIBILITY.md) for the staging name and baseline review.
+Start in a clean source checkout and follow the [build guide](../README.md#build-and-run-the-examples). Run `pnpm verify:sdk` and `cargo package --locked -p quantum-core`. Inspect the packed npm and Rust archives separately. For a registry review, also inspect both [registry candidates](REGISTRY.md) and their commit-specific metadata, notices, install instructions and checksums. Compare the license and third-party notices to the reviewed checkout. Follow [the compatibility policy](SDK_COMPATIBILITY.md) for the staging name and baseline review.
 
 | Boundary | Expected evidence |
 | --- | --- |

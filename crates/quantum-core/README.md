@@ -1,12 +1,21 @@
-# quantum-core
+# quantumlens-core
 
 A native Rust SDK for Zcash wallets. Explain what a payment could reveal on the blockchain before the user signs. The same Rust code supplies the messages in the TypeScript package through WebAssembly.
 
 **Open Source Developer Alpha · Mainnet model · MIT**
 
-Use a trusted source checkout. The SDK has no independent security audit. Read the [compatibility policy](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/SDK_COMPATIBILITY.md) before upgrading.
+The SDK has no independent security audit. Read the [compatibility policy](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/SDK_COMPATIBILITY.md) before upgrading.
 
-**Use a path dependency.** The [registry entry matching quantum-core](https://crates.io/crates/quantum_core) belongs to a different project. This checkout keeps the local package name `quantum-core` and the Rust import `quantum_core`. A packaging test uses the proposed name `quantumlens-core` locally. Neither package is an official QuantumLens registry release.
+Check the [registry verification guide](https://github.com/GeorgeBacky/QuantumLens/blob/main/docs/REGISTRY.md) before installing. For a verified crates.io release, pin the exact alpha in your wallet's `Cargo.toml`.
+
+```toml
+[dependencies]
+quantumlens-core = "=0.2.0-alpha.3"
+```
+
+Use `quantum_core` in Rust code. The [registry entry matching quantum-core](https://crates.io/crates/quantum_core) belongs to a different project. If you cannot verify a published release, use the [local dependency](#add-the-local-dependency) from a trusted checkout. That workspace package keeps the name `quantum-core`.
+
+The crate includes the MIT license and a copy of the SDK's WebAssembly dependency notices. Check the dependencies resolved for your own native target and features before distributing a binary.
 
 ## Run the Rust examples
 

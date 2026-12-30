@@ -15,6 +15,19 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 const stagedName = "quantumlens-core";
 const localName = 'name = "quantum-core"';
+const source = "crates/quantum-core";
+export const rustInputs = [
+  "README.md",
+  "LICENSE",
+  "examples/wallet.rs",
+  "examples/recommend.rs",
+  "src/address.rs",
+  "src/lib.rs",
+  "src/proposal.rs",
+  "src/recommendation.rs",
+  "src/review.rs",
+  "src/wallet.rs",
+];
 
 function cargo(...args) {
   // Keep the toolchain wrapper's exit inside the child so cleanup also runs on errors.
@@ -39,26 +52,12 @@ export function distributionManifest(text) {
 }
 
 function check(work) {
-  const source = "crates/quantum-core";
   const stage = join(work, "stage");
   const target = resolve("target/sdk-compatibility");
-  const consumer = join(work, source);
   const manifest = distributionManifest(readFileSync(join(source, "Cargo.toml"), "utf8"));
   const version = manifest.match(/^version = "([0-9A-Za-z.-]+)"$/m)?.[1];
   if (!version) throw new Error("Missing SDK version");
-  const inputs = [
-    "README.md",
-    "LICENSE",
-    "examples/wallet.rs",
-    "examples/recommend.rs",
-    "src/address.rs",
-    "src/lib.rs",
-    "src/proposal.rs",
-    "src/recommendation.rs",
-    "src/review.rs",
-    "src/wallet.rs",
-  ];
-  for (const file of inputs) {
+  for (const file of rustInputs) {
     mkdirSync(dirname(join(stage, file)), { recursive: true });
     copyFileSync(join(source, file), join(stage, file));
   }
@@ -71,10 +70,20 @@ function check(work) {
   // Cargo verifies and unpacks the archive here. Check a fresh consumer against
   // those bytes, not the workspace or the inputs used to assemble the archive.
   const unpacked = join(target, "package", `${stagedName}-${version}`);
-  for (const file of inputs) {
+  for (const file of rustInputs) {
     if (!readFileSync(join(source, file)).equals(readFileSync(join(unpacked, file))))
       throw new Error(`Packaged Rust source differs: ${file}`);
   }
+  checkRustConsumer(unpacked, lock, target);
+  console.log("The local distribution rehearsal passed. Publishing remains disabled.");
+}
+
+export function checkRustConsumer(unpacked, lock, target) {
+  withTemporaryDirectory((work) => testConsumer(work, unpacked, lock, target));
+}
+
+function testConsumer(work, unpacked, lock, target) {
+  const consumer = join(work, source);
   mkdirSync(join(consumer, "tests"), { recursive: true });
   mkdirSync(join(work, "tests/compatibility"), { recursive: true });
   for (const test of ["privacy_vectors.rs", "compatibility.rs"])
@@ -95,16 +104,24 @@ serde_json = "1"
 `,
   );
   writeFileSync(join(consumer, "Cargo.lock"), lock);
-  cargo("test", ...flags, join(consumer, "Cargo.toml"));
-  console.log("The local distribution rehearsal passed. Publishing remains disabled.");
+  cargo(
+    "test",
+    "--offline",
+    "--target-dir",
+    target,
+    "--manifest-path",
+    join(consumer, "Cargo.toml"),
+  );
 }
 
-if (import.meta.main) {
+function withTemporaryDirectory(run) {
   const parent = realpathSync(tmpdir());
   const work = mkdtempSync(join(parent, "quantumlens-rust-"));
   try {
-    check(work);
+    run(work);
   } finally {
     if (dirname(realpathSync(work)) === parent) rmSync(work, { recursive: true });
   }
 }
+
+if (import.meta.main) withTemporaryDirectory(check);

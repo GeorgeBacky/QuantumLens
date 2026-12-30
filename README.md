@@ -16,7 +16,7 @@ A wallet can run the [Rust SDK](crates/quantum-core/README.md) directly or use t
 
 **Open Source Developer Alpha** · [`@quantumlens/core 0.2.0-alpha.8`](packages/core/CHANGELOG.md) · [`quantum-core 0.2.0-alpha.3`](crates/quantum-core/Cargo.toml) · [MIT](LICENSE)
 
-Build from source and try the examples with invented payments. This alpha ships source code only. It has no official npm or crates.io release, wallet installer or independent security audit. Keep real funds and private wallet data out of the examples.
+Build from source and try the examples with invented payments. This alpha ships source code only. See the [package verification guide](docs/REGISTRY.md) for registry preparation. It has no official npm or crates.io release, wallet installer or independent security audit. Keep real funds and private wallet data out of the examples.
 
 **Try it with Rust** from a terminal with Git, Cargo and a native linker. The demo compares payment options without a wallet, browser or Zcash node.
 
@@ -133,9 +133,9 @@ In the [Windows Hello trial](integrations/zingo-pc/hello/README.md#device-result
 
 The [Windows x64 replay](integrations/zingo-pc/windows/README.md) displays recorded reports without signing. The separate [regtest runner](integrations/zingo-pc/regtest/SIGNING.md) exercises native signing, mined confirmations, a fresh recipient scan and overlapping shield quotes on two local chains. See the [technical review](integrations/zingo-pc/REVIEW.md) and [external audit scope](integrations/zingo-pc/AUDIT.md) for evidence and outstanding checks.
 
-### Zkool planner
+### Zkool confirmation and signing
 
-The [Zkool prototype](integrations/zkool/README.md) runs pinned Rust planner code on fictional payments. It checks which inputs were selected and separates recipient outputs from change before passing pool categories to the SDK. It exercises the planning stage only. No full wallet build, signing or upstream adoption is implied.
+The [Zkool integration](integrations/zkool/README.md) adds a privacy review to the Flutter confirmation screen. The wallet plans the payment, keeps sensitive details local and sends only pool categories to the SDK. Before software signing, Rust checks the exact unsigned package and review against a single-use record. A changed or expired payment must be prepared again. The Linux tests use a synthetic wallet and sign without broadcasting. This is a local integration against pinned source. No upstream adoption or production approval is implied.
 
 ## Build and run the examples
 
@@ -154,6 +154,7 @@ The last command prints `["hidden","inferable","public","unknown"]` twice, once 
 | Command | What it exercises |
 | --- | --- |
 | `pnpm verify:sdk` | Build, tests, notices, local archives, packed API checks, Rust consumer and benchmarks without browser setup |
+| `pnpm test:registry` | Check [npm and crates.io staging](docs/REGISTRY.md) after SDK verification, without publishing |
 | `pnpm benchmark:sdk` | Exercise 392 synthetic pool combinations and measure reviews and recommendations after building |
 | `pnpm demo:review` | Five payment plans and the messages a user would see |
 | `pnpm demo:recommend` | Five decision types and a comparison that keeps the original indices after excluding a restricted option |

@@ -1,0 +1,220 @@
+name: SDK registry
+on:
+  workflow_dispatch:
+    inputs:
+      registry:
+        type: choice
+        options: [npm, crates]
+        required: true
+      version:
+        description: Exact alpha version
+        required: true
+        type: string
+      revision:
+        description: Reviewed 40-character main commit
+        required: true
+        type: string
+      digest:
+        description: Reviewed SHA-256 from the rehearsal (required to publish)
+        required: false
+        type: string
+      mode:
+        type: choice
+        options: [rehearse, first-publication, trusted-publishing]
+        default: rehearse
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-registry-${{ inputs.registry }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'GeorgeBacky/QuantumLens' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TARGET: ${{ inputs.registry }}
+      VERSION: ${{ inputs.version }}
+      REVIEWED: ${{ inputs.revision }}
+      TURBO_TELEMETRY_DISABLED: "1"
+    outputs:
+      digest: ${{ steps.inventory.outputs.digest }}
+      archive: ${{ steps.inventory.outputs.archive }}
+    steps:
+      - name: Require the reviewed and tested main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_SHA" = "$REVIEWED"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$REVIEWED"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=push&head_sha=$GITHUB_SHA&branch=main" \
+            | jq -e --arg sha "$REVIEWED" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install build tools
+        run: |
+          npm install --global pnpm@11.25.0 npm@11.21.3
+          rustup toolchain install 1.101.0 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.101.0
+          cd "$RUNNER_TEMP"
+          bundle=wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 -o bindgen.tar.gz "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$bundle.tar.gz"
+          echo '98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862  bindgen.tar.gz' | sha256sum --check
+          tar -xzf bindgen.tar.gz "$bundle/wasm-bindgen"
+          echo "$RUNNER_TEMP/$bundle" >> "$GITHUB_PATH"
+      - name: Test the alpha and stage one package without credentials
+        run: |
+          pnpm install --frozen-lockfile
+          cargo fetch --locked --target wasm32-unknown-unknown
+          pnpm verify:sdk
+          pnpm test:registry
+          node scripts/registry.mjs "$TARGET" "$VERSION"
+      - id: inventory
+        name: Rehearse publication and verify package bytes
+        env:
+          MODE: ${{ inputs.mode }}
+          APPROVED: ${{ inputs.digest }}
+        run: |
+          cd "dist/registry/$TARGET"
+          sha256sum --check SHA256SUMS.txt
+          read -r digest archive < SHA256SUMS.txt
+          if [ "$MODE" != rehearse ]; then test "$digest" = "$APPROVED"; fi
+          if [ "$TARGET" = npm ]; then
+            npm publish "./$archive" --dry-run --ignore-scripts --access public --tag alpha --registry=https://registry.npmjs.org/
+          else
+            cargo publish --locked --dry-run --registry crates-io --target-dir "$RUNNER_TEMP/recheck"
+            cmp "$archive" "$RUNNER_TEMP/recheck/package/$archive"
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.mode == 'first-publication' || inputs.mode == 'trusted-publishing'
+        with:
+          name: reviewed-package
+          path: dist/registry/${{ inputs.registry }}/${{ steps.inventory.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: github.triggering_actor == github.repository_owner && (inputs.mode == 'first-publication' || inputs.mode == 'trusted-publishing')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ${{ inputs.registry == 'npm' && 'npm' || 'crates-io' }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      ARCHIVE: ${{ needs.verify.outputs.archive }}
+      DIGEST: ${{ needs.verify.outputs.digest }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: reviewed-package
+      - name: Verify the approved archive and recheck main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          echo "$DIGEST  $ARCHIVE" | sha256sum --check
+      - name: Check registry identity before requesting credentials
+        env:
+          TARGET: ${{ inputs.registry }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$TARGET" in
+            npm) endpoint='https://registry.npmjs.org/@quantumlens%2Fcore' ;;
+            crates) endpoint='https://crates.io/api/v1/crates/quantumlens-core' ;;
+            *) exit 1 ;;
+          esac
+          status=$(curl -sS --retry 3 -o "$RUNNER_TEMP/registry.json" -w '%{http_code}' \
+            -A "QuantumLens verification ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY)" "$endpoint")
+          if [ "$MODE" = first-publication ]; then
+            test "$status" = 404
+          else
+            test "$status" = 200
+            jq -e --arg v "$VERSION" '
+              if has("crate") then .crate.id == "quantumlens-core" and all(.versions[]; .num != $v)
+              else .name == "@quantumlens/core" and (.versions | has($v) | not) end
+            ' "$RUNNER_TEMP/registry.json"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: inputs.registry == 'npm'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install npm
+        if: inputs.registry == 'npm'
+        run: npm install --global npm@11.21.3 --ignore-scripts
+      - name: Reconstruct the verified crate in an isolated directory
+        if: inputs.registry == 'crates'
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          mkdir source
+          tar -xzf "$ARCHIVE" --strip-components=1 -C source
+          cp source/Cargo.toml.orig source/Cargo.toml
+          cd source
+          cargo package --locked --no-verify
+          cmp "../$ARCHIVE" "target/package/$ARCHIVE"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        if: inputs.registry == 'crates'
+        with:
+          subject-path: ${{ env.ARCHIVE }}
+      - name: Publish the scoped npm alpha with provenance
+        if: inputs.registry == 'npm'
+        env:
+          FIRST_TOKEN: ${{ inputs.mode == 'first-publication' && secrets.NPM_TOKEN || '' }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$MODE" = first-publication ]; then
+            test -n "$FIRST_TOKEN"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/alpha.npmrc"
+            printf '%s\n' '//registry.npmjs.org/:_authToken=${FIRST_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish "./$ARCHIVE" --ignore-scripts --access public --tag alpha --registry=https://registry.npmjs.org/ --provenance
+          unset FIRST_TOKEN NPM_CONFIG_USERCONFIG
+          expected="sha512-$(openssl dgst -sha512 -binary "$ARCHIVE" | openssl base64 -A)"
+          for delay in 1 3 6 12 24; do
+            sleep "$delay"
+            if integrity=$(npm view "@quantumlens/core@$VERSION" dist.integrity --prefer-online --fetch-retries=1); then
+              test "$integrity" = "$expected"
+              exit 0
+            fi
+          done
+          exit 1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
+        id: trusted
+        if: inputs.registry == 'crates' && inputs.mode == 'trusted-publishing'
+      - name: Publish the already tested crate and check its public digest
+        if: inputs.registry == 'crates'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ inputs.mode == 'first-publication' && secrets.CARGO_REGISTRY_TOKEN || steps.trusted.outputs.token }}
+        run: |
+          test -n "$CARGO_REGISTRY_TOKEN"
+          cargo publish --locked --no-verify --registry crates-io --manifest-path source/Cargo.toml
+          unset CARGO_REGISTRY_TOKEN
+          for delay in 1 3 6 12 24; do
+            sleep "$delay"
+            if curl -fsSL -A "QuantumLens verification ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY)" \
+              "https://crates.io/api/v1/crates/quantumlens-core/$VERSION" -o "$RUNNER_TEMP/published.json"; then
+              jq -e --arg digest "$DIGEST" '.version.checksum == $digest' "$RUNNER_TEMP/published.json"
+              exit 0
+            fi
+          done
+          exit 1
