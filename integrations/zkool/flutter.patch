@@ -1,5 +1,5 @@
 diff --git a/lib/pages/send.dart b/lib/pages/send.dart
-index 9c37cd4..07071c1 100644
+index 9c37cd4..ef6fc2a 100644
 --- a/lib/pages/send.dart
 +++ b/lib/pages/send.dart
 @@ -685,2 +684,0 @@ class SendPageState extends ConsumerState<SendPage> with BusyGate<SendPage> {
@@ -53,7 +53,7 @@ index 9c37cd4..07071c1 100644
 +          category: category,
 +        );
 +    final options = readOptions();
-+    final ReviewedPayment payment;
++    final PaymentChoices payment;
 @@ -973,7 +997 @@ class Send2PageState extends ConsumerState<Send2Page> {
 -      final options = PaymentOptions(
 -        srcPools: srcPools,
@@ -62,7 +62,7 @@ index 9c37cd4..07071c1 100644
 -        category: category,
 -      );
 -      final pczt = await prepare(
-+      payment = await prepareReviewed(
++      payment = await prepareChoices(
 @@ -985,4 +1003,7 @@ class Send2PageState extends ConsumerState<Send2Page> {
 -
 -      await GoRouter.of(navigatorKey.currentContext!).push(accountRoute("/tx", widget.account), extra: pczt);
@@ -73,12 +73,12 @@ index 9c37cd4..07071c1 100644
 +      return;
 +    }
 +    if (!current() || options != readOptions()) {
-+      discardPaymentReview(token: payment.token, c: c);
++      discardPaymentReview(token: payment.original.token, c: c);
 +      return;
 @@ -989,0 +1011 @@ class Send2PageState extends ConsumerState<Send2Page> {
 +    if (mounted) await GoRouter.of(context).push(accountRoute("/tx", widget.account), extra: payment);
 diff --git a/lib/pages/tx.dart b/lib/pages/tx.dart
-index 280d132..3ecd8d0 100644
+index 280d132..744943d 100644
 --- a/lib/pages/tx.dart
 +++ b/lib/pages/tx.dart
 @@ -1,0 +2 @@ import 'dart:async';
@@ -90,29 +90,42 @@ index 280d132..3ecd8d0 100644
 @@ -18,0 +22,2 @@ import 'package:zkool/utils.dart';
 +import 'package:zkool/widgets/attention_banner.dart';
 +import 'package:zkool/widgets/busy_gate.dart';
-@@ -19,0 +25 @@ import 'package:zkool/widgets/error_display.dart';
+@@ -19,0 +25,2 @@ import 'package:zkool/widgets/error_display.dart';
++import 'package:zkool/widgets/quantumlens_choices.dart';
 +import 'package:zkool/widgets/quantumlens_review.dart';
-@@ -23,0 +30 @@ class TxPage extends ConsumerStatefulWidget {
+@@ -23,0 +31,2 @@ class TxPage extends ConsumerStatefulWidget {
 +  final ReviewedPayment? payment;
-@@ -26 +33,8 @@ class TxPage extends ConsumerStatefulWidget {
++  final PaymentChoices? choices;
+@@ -26 +35,12 @@ class TxPage extends ConsumerStatefulWidget {
 -  const TxPage(this.pczt, {this.continuation, required this.account, super.key});
 +
 +  // Keep the approval state local to one package and account, even when
 +  // the router replaces the page in place. Never put a token in a key.
 +  TxPage(this.pczt, {this.continuation, required this.account, Key? key})
-+      : payment = null, super(key: ValueKey((key, account, ObjectKey(pczt))));
++      : choices = null, payment = null, super(key: ValueKey((key, account, ObjectKey(pczt))));
 +
 +  TxPage.reviewed(ReviewedPayment draft, {required this.account, Key? key})
-+      : payment = draft, pczt = draft.package, continuation = null, super(key: ValueKey((key, account, ObjectKey(draft))));
-@@ -32,2 +46,2 @@ class TxPage extends ConsumerStatefulWidget {
++      : choices = null, payment = draft, pczt = draft.package, continuation = null, super(key: ValueKey((key, account, ObjectKey(draft))));
++
++  TxPage.choices(PaymentChoices drafts, {required this.account, Key? key})
++      : choices = drafts, payment = drafts.original, pczt = drafts.original.package,
++        continuation = null, super(key: ValueKey((key, account, ObjectKey(drafts))));
+@@ -32,2 +52,2 @@ class TxPage extends ConsumerStatefulWidget {
 -class TxPageState extends ConsumerState<TxPage> {
 -  late final c = coinContext.coin;
 +class TxPageState extends ConsumerState<TxPage> with BusyGate<TxPage> {
 +  late final Coin c;
-@@ -35 +49,11 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -35 +55,19 @@ class TxPageState extends ConsumerState<TxPage> {
 -  late final TxPlan txPlan = toPlan(package: widget.pczt, c: c);
-+  late final PcztPackage _draft;
-+  late final TxPlan txPlan = toPlan(package: _draft, c: c);
++  late final PcztPackage _original;
++  PcztPackage? _alternative;
++  late final TxPlan _originalPlan = toPlan(package: _original, c: c);
++  TxPlan? _alternativePlan;
++  FundingComparison? _comparison;
++  int _selected = 0;
++  PcztPackage get _draft => _selected == 0 ? _original : _alternative!;
++  TxPlan get txPlan => _selected == 0 ? _originalPlan : _alternativePlan!;
++  ReviewedPayment? get _payment => _selected == 0 ? widget.payment : widget.choices!.alternative!;
 +  PrivacyReview _review = PrivacyReview.unavailable;
 +  Timer? _expiry;
 +  bool _acknowledged = false;
@@ -120,43 +133,69 @@ index 280d132..3ecd8d0 100644
 +  late final bool _local;
 +  bool _interrupted = false;
 +  bool _submitted = false;
-+  bool get _changed => !identical(c, coinContext.coin) || widget.pczt != _draft || (widget.payment != null && _draft.canBroadcast);
++  bool get _changed => !identical(c, coinContext.coin) || widget.pczt != _original ||
++      (_alternative != null && widget.choices?.alternative?.package != _alternative) || (_local && _draft.canBroadcast);
 +  bool get _reviewed => !_review.needsAcknowledgement || _acknowledged;
-@@ -38,0 +63 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -38,0 +77 @@ class TxPageState extends ConsumerState<TxPage> {
 +  bool _saved = false;
-@@ -43,0 +69,13 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -43,0 +83,15 @@ class TxPageState extends ConsumerState<TxPage> {
 +    // The generated package is immutable except for its typed arrays. Render
 +    // and sign a single private copy, rechecking the source at confirmation.
 +    c = coinContext.coin;
 +    _local = widget.payment != null;
-+    _draft = widget.pczt.copyWith(
-+      pczt: Uint8List.fromList(widget.pczt.pczt),
-+      nSpends: UsizeArray4(Uint64List.fromList(widget.pczt.nSpends)),
-+      saplingIndices: Uint64List.fromList(widget.pczt.saplingIndices),
-+      orchardIndices: Uint64List.fromList(widget.pczt.orchardIndices),
-+      ironwoodIndices: Uint64List.fromList(widget.pczt.ironwoodIndices),
-+    );
++    PcztPackage snapshot(PcztPackage pczt) => pczt.copyWith(
++          pczt: Uint8List.fromList(pczt.pczt),
++          nSpends: UsizeArray4(Uint64List.fromList(pczt.nSpends)),
++          saplingIndices: Uint64List.fromList(pczt.saplingIndices),
++          orchardIndices: Uint64List.fromList(pczt.orchardIndices),
++          ironwoodIndices: Uint64List.fromList(pczt.ironwoodIndices),
++        );
++    _original = snapshot(widget.pczt);
++    if (widget.choices?.alternative case final other?) _alternative = snapshot(other.package);
 +    // Native code independently checks expiry and consumes the review.
 +    if (_local) _expiry = Timer(const Duration(minutes: 10), _invalidate);
-@@ -45 +83,3 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -45 +99,3 @@ class TxPageState extends ConsumerState<TxPage> {
 -      final settings = ref.read(appSettingsProvider).requireValue;
 +      if (!mounted) return;
 +      final settings = await ref.read(appSettingsProvider.future);
 +      if (!mounted) return;
-@@ -47,0 +88 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -47,0 +104 @@ class TxPageState extends ConsumerState<TxPage> {
 +      if (!mounted) return;
-@@ -51,0 +93,3 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -51,0 +109,14 @@ class TxPageState extends ConsumerState<TxPage> {
 +        if (!_closed && !account.frost && account.hw == 0 && _draft.canSign && !_draft.canBroadcast) {
 +          _review = PrivacyReview.parse(widget.payment?.review);
++          final alternative = _alternative;
++          if (alternative != null && !alternative.canBroadcast && alternative.canSign && widget.choices?.recommendation != null) {
++            try {
++              final plan = toPlan(package: alternative, c: c);
++              _comparison = FundingComparison.read(widget.choices!, _originalPlan, plan, poolToString);
++              if (_comparison != null) _alternativePlan = plan;
++            } catch (_) {
++              // An unreadable alternative never replaces the original payment.
++              _comparison = null;
++            }
++          }
 +        }
-@@ -55,0 +100,38 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -55,0 +127,50 @@ class TxPageState extends ConsumerState<TxPage> {
++  void _choose(int index) {
++    final comparison = _comparison;
++    if (comparison == null || busy || index == _selected || !_ready()) return;
++    setState(() {
++      _selected = index;
++      _review = comparison.options[index].review;
++      _acknowledged = false;
++    });
++  }
++
 +  void _closeReview({bool signing = false}) {
 +    if (_closed) return;
 +    _closed = true;
 +    if (!signing) _expiry?.cancel();
 +    _review = PrivacyReview.unavailable;
 +    _acknowledged = false;
-+    final payment = widget.payment;
++    _comparison = null;
++    // The Rust wallet consumes or discards both sibling handles atomically.
++    final payment = _payment;
 +    if (payment != null && !signing) discardPaymentReview(token: payment.token, c: c);
 +  }
 +
@@ -188,34 +227,41 @@ index 280d132..3ecd8d0 100644
 +    super.dispose();
 +  }
 +
-@@ -57,0 +140,3 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -57,0 +179,3 @@ class TxPageState extends ConsumerState<TxPage> {
 +    ref.listen(lifecycleProvider, (_, next) {
 +      if (next.value == true) _invalidate();
 +    });
-@@ -61 +146 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -61 +185 @@ class TxPageState extends ConsumerState<TxPage> {
 -    if (account == null) return blank(context);
 +    if (account == null || pinlock.value == null) return blank(context);
-@@ -67,0 +153,3 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -67,0 +192,3 @@ class TxPageState extends ConsumerState<TxPage> {
 +    final stale = _closed || _changed;
 +    final blocked = stale || busy || !_reviewed;
 +    final background = _sending && (!_local || _submitted);
-@@ -74 +162,5 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -74 +201,5 @@ class TxPageState extends ConsumerState<TxPage> {
 -            IconButton(onPressed: onCancel, tooltip: "Cancel, do NOT send", icon: Icon(Icons.cancel)),
 +            IconButton(
 +              onPressed: onCancel,
 +              tooltip: background ? "Close while sending continues in the background" : "Cancel, do NOT send",
 +              icon: Icon(background ? Icons.close : Icons.cancel),
 +            ),
-@@ -81 +173 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -81 +212 @@ class TxPageState extends ConsumerState<TxPage> {
 -                onPressed: onFrost,
 +                onPressed: blocked ? null : () => runExclusive(() => onFrost()),
-@@ -87 +179 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -87 +218 @@ class TxPageState extends ConsumerState<TxPage> {
 -                onPressed: _sending ? null : (canSend ? onSend : onSave),
 +                onPressed: blocked ? null : (canSend ? onSend : onSave),
-@@ -139 +231 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -139 +270 @@ class TxPageState extends ConsumerState<TxPage> {
 -                                      "Tx will be sent in the background if this page is closed",
 +                                      background ? "Sending continues if you close this page." : "Closing this page stops the payment before broadcast.",
-@@ -151,0 +244,11 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -150 +281,5 @@ class TxPageState extends ConsumerState<TxPage> {
+-                        Text("Fee: ${zatToString(txPlan.fee)}"),
++                        if (!stale && _comparison != null && !success && !_sending) ...[
++                          QuantumLensChoices(comparison: _comparison!, selected: _selected, onSelect: busy ? null : _choose),
++                          const Gap(12),
++                        ],
++                        Semantics(liveRegion: true, child: Text("Fee: ${zatToString(txPlan.fee)}")),
+@@ -151,0 +287,11 @@ class TxPageState extends ConsumerState<TxPage> {
 +                        if (!success && !_sending && !(stale && busy))
 +                          if (_saved)
 +                            const Text('Signed transaction saved. You can close this page.')
@@ -227,15 +273,15 @@ index 280d132..3ecd8d0 100644
 +                              acknowledged: _acknowledged,
 +                              onChanged: busy ? null : (value) => setState(() => _acknowledged = value),
 +                            ),
-@@ -186,0 +290 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -186,0 +333 @@ class TxPageState extends ConsumerState<TxPage> {
 +    if (!_ready()) return;
-@@ -190 +294 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -190 +337 @@ class TxPageState extends ConsumerState<TxPage> {
 -      await checkGroupPczt(account: widget.account, pczt: widget.pczt, c: c);
 +      await checkGroupPczt(account: widget.account, pczt: _draft, c: c);
-@@ -195 +299 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -195 +342 @@ class TxPageState extends ConsumerState<TxPage> {
 -    if (!mounted) return;
 +    if (!mounted || !_ready()) return;
-@@ -200 +304,21 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -200 +347,21 @@ class TxPageState extends ConsumerState<TxPage> {
 -    await GoRouter.of(context).push(route, extra: widget.pczt);
 +    await GoRouter.of(context).push(route, extra: _draft);
 +  }
@@ -244,7 +290,7 @@ index 280d132..3ecd8d0 100644
 +  // even when the SDK could not assess the plan. There is no fallback to
 +  // ordinary signing if the reviewed signer declines.
 +  Future<PcztPackage> _sign() async {
-+    final payment = widget.payment;
++    final payment = _payment;
 +    if (payment != null) setState(() => _closeReview(signing: true));
 +    final events = payment == null
 +        ? signTransactionWithProgress(package: _draft, account: account!.id, c: c)
@@ -258,9 +304,9 @@ index 280d132..3ecd8d0 100644
 +      }
 +    }
 +    throw AnyhowException("Signing stopped before the transaction was signed.");
-@@ -203,0 +328 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -203,0 +371 @@ class TxPageState extends ConsumerState<TxPage> {
 +    if (!_ready()) return;
-@@ -210,24 +335,7 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -210,24 +378,7 @@ class TxPageState extends ConsumerState<TxPage> {
 -      if (!confirmed) return;
 -
 -      setState(() => _sendStep = "Signing transaction...");
@@ -292,17 +338,17 @@ index 280d132..3ecd8d0 100644
 +      });
 +      final continuation = widget.continuation;
 +      final pczt = txPlan.canBroadcast ? _draft : await _sign();
-@@ -235 +343,3 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -235 +386,3 @@ class TxPageState extends ConsumerState<TxPage> {
 -      setState(() => _sendStep = "Broadcasting...");
 +      if (!_canPublish) return;
 +      _submitted = true;
 +      if (mounted) setState(() => _sendStep = "Broadcasting...");
-@@ -239 +348,0 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -239 +391,0 @@ class TxPageState extends ConsumerState<TxPage> {
 -      logger.i("tx result $result");
-@@ -243 +352 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -243 +395 @@ class TxPageState extends ConsumerState<TxPage> {
 -        switch (widget.continuation) {
 +        switch (continuation) {
-@@ -259,20 +368,8 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -259,20 +411,8 @@ class TxPageState extends ConsumerState<TxPage> {
 -      if (mounted) setState(() => _sendStep = "");
 -    } on AnyhowException catch (e) {
 -      if (mounted) {
@@ -331,41 +377,41 @@ index 280d132..3ecd8d0 100644
 +          : _submitted
 +              ? "Sending could not be confirmed. Check your transaction history before trying again."
 +              : "Signing stopped. Go back and prepare the transaction again.";
-@@ -280 +377,2 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -280 +420,2 @@ class TxPageState extends ConsumerState<TxPage> {
 -        await showException(context, e.message);
 +        setState(() => _sending = false);
 +        await showException(context, message);
-@@ -282 +380 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -282 +423 @@ class TxPageState extends ConsumerState<TxPage> {
 -        showSnackbar("Send failed: ${e.message}");
 +        showSnackbar("Send failed: $message");
-@@ -294 +392,5 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -294 +435,5 @@ class TxPageState extends ConsumerState<TxPage> {
 -  void onSave() async {
 +  void onSend() => runExclusive(_confirmAndSend);
 +  void onSave() => runExclusive(_save);
 +
 +  Future<void> _save() async {
 +    if (!_ready()) return;
-@@ -296 +398 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -296 +441 @@ class TxPageState extends ConsumerState<TxPage> {
 -      var pczt = widget.pczt;
 +      var pczt = _draft;
-@@ -298,5 +400 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -298,5 +443 @@ class TxPageState extends ConsumerState<TxPage> {
 -        pczt = await signTransaction(
 -          pczt: widget.pczt,
 -          account: account!.id,
 -          c: c,
 -        );
 +        pczt = widget.payment == null ? await signTransaction(pczt: _draft, account: account!.id, c: c) : await _sign();
-@@ -303,0 +402 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -303,0 +445 @@ class TxPageState extends ConsumerState<TxPage> {
 +      if (!_canPublish) return;
-@@ -304,0 +404 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -304,0 +447 @@ class TxPageState extends ConsumerState<TxPage> {
 +      if (!_canPublish) return;
-@@ -310,0 +411,2 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -310,0 +454,2 @@ class TxPageState extends ConsumerState<TxPage> {
 +      if (!mounted || !_canPublish) return;
 +      if (path != null && widget.payment != null && txPlan.canSign) setState(() => _saved = true);
-@@ -312 +414 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -312 +457 @@ class TxPageState extends ConsumerState<TxPage> {
 -      if (mounted && path != null && appSettings.qrSettings.enabled) await showAnimatedQR(context, ref, path);
 +      if (mounted && _canPublish && path != null && appSettings.qrSettings.enabled) await showAnimatedQR(context, ref, path);
-@@ -327,3 +429,4 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -327,3 +472,4 @@ class TxPageState extends ConsumerState<TxPage> {
 -    } on AnyhowException catch (e) {
 -      if (!mounted) return;
 -      await showException(context, e.message);
@@ -373,14 +419,201 @@ index 280d132..3ecd8d0 100644
 +      if (!_local && e is! AnyhowException) rethrow;
 +      if (!mounted || !_canPublish) return;
 +      await showException(context, _local ? "The transaction could not be saved. Go back and prepare it again." : (e as AnyhowException).message);
-@@ -333,0 +437 @@ class TxPageState extends ConsumerState<TxPage> {
+@@ -333,0 +480 @@ class TxPageState extends ConsumerState<TxPage> {
 +    if (_local && !_submitted) _invalidate();
 diff --git a/lib/router.dart b/lib/router.dart
-index 7be3f14..0bbc836 100644
+index 7be3f14..cc5750c 100644
 --- a/lib/router.dart
 +++ b/lib/router.dart
-@@ -138,0 +139 @@ GoRouter router(bool disclaimerAccepted, bool recoveryMode, {String? initialLoca
+@@ -138,0 +139,2 @@ GoRouter router(bool disclaimerAccepted, bool recoveryMode, {String? initialLoca
++              if (extra is PaymentChoices) return TxPage.choices(extra, account: state.accountId);
 +              if (extra is ReviewedPayment) return TxPage.reviewed(extra, account: state.accountId);
+diff --git a/lib/widgets/quantumlens_choices.dart b/lib/widgets/quantumlens_choices.dart
+new file mode 100644
+index 0000000..448d702
+--- /dev/null
++++ b/lib/widgets/quantumlens_choices.dart
+@@ -0,0 +1,180 @@
++import 'dart:convert';
++
++import 'package:collection/collection.dart';
++import 'package:flutter/material.dart';
++import 'package:gap/gap.dart';
++import 'package:zkool/src/rust/api/pay.dart';
++import 'package:zkool/src/rust/pay.dart';
++import 'package:zkool/utils.dart';
++import 'package:zkool/widgets/quantumlens_review.dart';
++
++/// The native planner establishes equal payment intent. Preserve its order:
++/// the original is always first, even when the SDK prefers the alternative.
++class FundingComparison {
++  final int? recommended;
++  final String explanation;
++  final List<({String pools, String fee, String impact, PrivacyReview review})> options;
++
++  const FundingComparison._(this.recommended, this.explanation, this.options);
++
++  static FundingComparison? read(PaymentChoices drafts, TxPlan first, TxPlan second, String Function(int) poolName) {
++    final alternative = drafts.alternative;
++    final report = drafts.recommendation;
++    if (alternative == null || report == null || alternative.token == drafts.original.token || first.height != second.height) return null;
++    try {
++      final result = jsonDecode(report);
++      if (result
++          case {
++            'decision': String decision,
++            'recommendedIndex': final winner,
++            'shortlist': List shortlist,
++            'assessments': [Map a, Map b],
++            'comparisons': [{'left': 0, 'right': 1, 'leftAdvantages': List left, 'rightAdvantages': List right}],
++          }) {
++        const equality = DeepCollectionEquality();
++        final assessments = [a, b];
++        final payments = [drafts.original, alternative];
++        final plans = [first, second];
++        final options = <({String pools, String fee, String impact, PrivacyReview review})>[];
++        for (var i = 0; i < 2; i++) {
++          final payment = payments[i];
++          final plan = plans[i];
++          final review = PrivacyReview.parse(payment.review);
++          if (review.needsAcknowledgement || payment.token.isEmpty || !plan.canSign || plan.canBroadcast || payment.package.isIssuance) return null;
++          if (!equality.equals(jsonDecode(payment.review!)['assessment'], assessments[i])) return null;
++          // The PCZT may include zero-value padding actions in another pool.
++          final pools = <String>{};
++          for (final input in plan.inputs) {
++            if (input.amount == null || input.assetName != 'ZEC' || input.pool < 0 || input.pool > 3) return null;
++            if (input.amount! > BigInt.zero) pools.add(poolName(input.pool));
++          }
++          if (pools.isEmpty || plan.fee < BigInt.zero) return null;
++          options.add((pools: pools.join(' + '), fee: zatToString(plan.fee), impact: _impact(assessments[i]), review: review));
++        }
++        if (a['recipients'].length != b['recipients'].length || options.first.pools == options.last.pools) return null;
++        final tradeoff = decision == 'tradeoff' && winner == null && equality.equals(shortlist, [0, 1]) && left.isNotEmpty && right.isNotEmpty;
++        final recommended = decision == 'recommended' &&
++            winner is int &&
++            equality.equals(shortlist, [winner]) &&
++            ((winner == 0 && left.isNotEmpty && right.isEmpty) || (winner == 1 && right.isNotEmpty && left.isEmpty));
++        if (!recommended && !tradeoff) return null;
++        final gains = <Set<String>>[{}, {}];
++        for (final (i, advantages) in [left, right].indexed) {
++          final better = assessments[i];
++          final other = assessments[1 - i];
++          for (final advantage in advantages) {
++            final label = switch (advantage) {
++              {'field': 'sender'} when better['sender'] == 'hidden' && other['sender'] == 'public' => 'funding address',
++              {'field': 'publicChange'} when _publicChange(better) < _publicChange(other) => 'change addresses',
++              {'field': 'recipientAmount', 'index': int index}
++                  when index >= 0 &&
++                      index < better['recipients'].length &&
++                      better['recipients'][index]['amount'] == 'hidden' &&
++                      other['recipients'][index]['amount'] != 'hidden' =>
++                'payment amount',
++              _ => null,
++            };
++            // Both offers use the same resolved recipient addresses.
++            if (label == null) return null;
++            gains[i].add(label);
++          }
++        }
++        if (tradeoff) return FundingComparison._(null, 'Each option hides different details. Compare the public fees before choosing.', options);
++        final fields = gains[winner].toList();
++        final advantages = fields.length == 1 ? fields.single : '${fields.take(fields.length - 1).join(', ')} and ${fields.last}';
++        return FundingComparison._(
++            winner, '${options[winner].pools} funding reveals less about the $advantages. Compare the public fees before choosing.', options);
++      }
++    } on FormatException {
++      return null;
++    }
++    return null;
++  }
++
++  static int _publicChange(Map assessment) => (assessment['change'] as List).where((value) => value == 'public').length;
++
++  static String _impact(Map assessment) {
++    final rows = assessment['recipients'] as List;
++    final change = assessment['change'] as List;
++    final visibleChange = _publicChange(assessment);
++    final publicAddresses = rows.where((row) => row['address'] == 'public').length;
++    final publicAmounts = rows.where((row) => row['amount'] == 'public').length;
++    final inferable = rows.where((row) => row['amount'] == 'inferable').length;
++    return [
++      'Funding address ${assessment['sender']}',
++      if (rows.length == 1) 'Recipient address ${rows.single['address']}' else '$publicAddresses of ${rows.length} recipient addresses public',
++      if (rows.length == 1)
++        inferable > 0 ? 'Amount may be inferred' : 'Amount ${rows.single['amount']}'
++      else
++        '$publicAmounts of ${rows.length} amounts public${inferable > 0 ? ', $inferable may be inferred' : ''}',
++      if (change.isEmpty)
++        'No change'
++      else if (change.length == 1)
++        'Change address ${change.single}'
++      else
++        '$visibleChange of ${change.length} change addresses public',
++    ].join(' · ');
++  }
++}
++
++class QuantumLensChoices extends StatelessWidget {
++  final FundingComparison comparison;
++  final int selected;
++  final ValueChanged<int>? onSelect;
++  const QuantumLensChoices({required this.comparison, required this.selected, required this.onSelect, super.key});
++
++  @override
++  Widget build(BuildContext context) {
++    final theme = Theme.of(context);
++    final t = theme.textTheme;
++    final colors = theme.colorScheme;
++    Widget option(int index) {
++      final plan = comparison.options[index];
++      final active = selected == index;
++      return Material(
++        color: active ? colors.primaryContainer : colors.surfaceContainerLow,
++        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: active ? colors.primary : colors.outlineVariant)),
++        clipBehavior: Clip.antiAlias,
++        child: RadioListTile<int>(
++          key: ValueKey(index == 0 ? 'quantumlens-original' : 'quantumlens-alternative'),
++          value: index,
++          enabled: onSelect != null,
++          contentPadding: const EdgeInsetsDirectional.fromSTEB(0, 6, 14, 6),
++          title: Text('${index == 0 ? 'Original' : 'Alternative'} · ${plan.pools}', style: t.titleSmall),
++          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
++            if (comparison.recommended == index)
++              Text('Recommended for privacy', style: t.labelLarge?.copyWith(color: active ? colors.onPrimaryContainer : colors.primary)),
++            const Gap(4),
++            Text('Fee ${plan.fee} ZEC', style: t.labelLarge),
++            const Gap(4),
++            Text(plan.impact, style: t.bodySmall),
++          ]),
++        ),
++      );
++    }
++
++    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++      Semantics(header: true, child: Text('Compare funding', style: t.titleMedium)),
++      const Gap(4),
++      Text(comparison.explanation, style: t.bodyMedium),
++      const Gap(12),
++      RadioGroup<int>(
++        groupValue: selected,
++        onChanged: (value) {
++          if (value != null) onSelect?.call(value);
++        },
++        child: LayoutBuilder(builder: (context, constraints) {
++          if (constraints.maxWidth >= 680 && MediaQuery.textScalerOf(context).scale(14) <= 17) {
++            return IntrinsicHeight(
++                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++              Expanded(child: option(0)),
++              const Gap(12),
++              Expanded(child: option(1)),
++            ]));
++          }
++          return Column(children: [option(0), const Gap(8), option(1)]);
++        }),
++      ),
++    ]);
++  }
++}
 diff --git a/lib/widgets/quantumlens_review.dart b/lib/widgets/quantumlens_review.dart
 new file mode 100644
 index 0000000..2b5ea4d
@@ -634,10 +867,10 @@ index 0000000..9850124
 +    seed(Path(sys.argv[1]))
 diff --git a/test/quantumlens_native_test.dart b/test/quantumlens_native_test.dart
 new file mode 100644
-index 0000000..e6ff3f7
+index 0000000..50cf285
 --- /dev/null
 +++ b/test/quantumlens_native_test.dart
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,445 @@
 +// Opt in with QUANTUMLENS_NATIVE_LIB pointing to the matching librlz.
 +// Uses the production Flutter bridge, SQLCipher, planner and software signer.
 +import 'dart:convert';
@@ -665,18 +898,17 @@ index 0000000..e6ff3f7
 +
 +// Default to Zkool's transparent fixture. --dart-define=QUANTUMLENS_SHIELDING=true
 +// selects the Rust test's synthetic unified address, resolved to Ironwood at NU8.
-+const _shielding = bool.fromEnvironment('QUANTUMLENS_SHIELDING');
++const _choices = bool.fromEnvironment('QUANTUMLENS_CHOICES');
++const _shielding = _choices || bool.fromEnvironment('QUANTUMLENS_SHIELDING');
 +const _destination = _shielding
 +    ? 'u1u4zdvtcrjt4cnffw3shrx440754g0mhr4a7fenck686tfr6rdqy9wu5v39ydpgm4ut37qnlh9kpw9fsp8wcwyu2y2r5stjhj0qwfnmrq'
 +    : 't1JL9Q4crEv7KY29jwTRktabfE6nVdjJKwA';
 +const _fee = _shielding ? 3000 : 2000;
 +const _pool = _shielding ? 3 : 0;
-+const _recipientNotice = _shielding
-+    ? 'the shielded pool can reveal the amount'
-+    : 'address and the amount';
-+const _tip = 3684999;
++const _recipientNotice = _shielding ? 'the shielded pool can reveal the amount' : 'address and the amount';
++const _tip = _choices ? 3685099 : 3684999;
 +
-+Future<HttpServer> _localChain(List<String> calls) async {
++Future<HttpServer> _localChain(List<String> calls, String frontier) async {
 +  // The direct Zebra connector uses reqwest, which can read proxy settings.
 +  for (final entry in Platform.environment.entries) {
 +    final name = entry.key.toLowerCase();
@@ -701,7 +933,13 @@ index 0000000..e6ff3f7
 +      };
 +      final Object result = switch (rpc) {
 +        {'method': 'getblockcount', 'params': []} => _tip,
-+        {'method': 'z_gettreestate', 'params': ['3684999']} => {'sapling': empty, 'orchard': empty, 'ironwood': empty},
++        {'method': 'z_gettreestate', 'params': [final String height]} when height == _tip.toString() => {
++            'sapling': empty,
++            'orchard': empty,
++            'ironwood': {
++              'commitments': {'finalState': frontier}
++            }
++          },
 +        _ => fail('Unexpected RPC. This test never broadcasts.'),
 +      };
 +      calls.add(rpc['method'] as String);
@@ -780,6 +1018,7 @@ index 0000000..e6ff3f7
 +  final library = Platform.environment['QUANTUMLENS_NATIVE_LIB'];
 +  const reason = 'Set QUANTUMLENS_NATIVE_LIB to the built wallet library.';
 +  late Coin offline;
++  final pairs = <PaymentChoices>[];
 +  late ReviewedPayment changed, cancelled, draft, uiDraft;
 +  setUpAll(() async {
 +    if (library == null) return;
@@ -791,10 +1030,21 @@ index 0000000..e6ff3f7
 +    });
 +    await initDatadir(directory: temp.path);
 +    final path = '${temp.path}/fixture.db';
-+    // createDb closes SQLCipher before Python opens the empty, unkeyed file.
-+    await createDb(dbFilepath: path, coin: 0);
-+    final fixture = await Process.run('python3', ['-I', 'test/fixtures/quantumlens_db.py', path]);
-+    expect(fixture.exitCode, 0, reason: 'Failed to seed the empty synthetic wallet.');
++    var frontier = '';
++    if (_choices) {
++      final seed = Platform.environment['QUANTUMLENS_FIXTURE'];
++      if (seed == null || !RegExp(r'^/tmp/zkool-quantumlens-[a-zA-Z0-9_-]+$').hasMatch(seed)) {
++        fail('Use the disposable fixture runner.');
++      }
++      frontier = (await File('$seed/ironwood.hex').readAsString()).trim();
++      expect(RegExp(r'^[0-9a-fA-F]+$').hasMatch(frontier), isTrue);
++      await File('$seed/fixture.db').copy(path);
++    } else {
++      // createDb closes SQLCipher before Python opens the empty, unkeyed file.
++      await createDb(dbFilepath: path, coin: 0);
++      final fixture = await Process.run('python3', ['-I', 'test/fixtures/quantumlens_db.py', path]);
++      expect(fixture.exitCode, 0, reason: 'Failed to seed the empty synthetic wallet.');
++    }
 +    final wallet = await Coin(defaultCoin: 0).openDatabase(dbFilepath: path);
 +    addTearDown(() async {
 +      // deleteDb first closes the pool shared by all clones of this wallet.
@@ -803,23 +1053,37 @@ index 0000000..e6ff3f7
 +    });
 +
 +    final calls = <String>[];
-+    final server = await _localChain(calls);
++    final server = await _localChain(calls, frontier);
 +    var stopped = false;
 +    addTearDown(() async {
 +      if (!stopped) await server.close(force: true);
 +    });
 +    final online = wallet.setTransport(transport: 0).setLwd(serverType: 1, url: 'http://127.0.0.1:${server.port}');
-+    changed = await _prepare(online);
-+    cancelled = await _prepare(online);
-+    draft = await _prepare(online);
-+    uiDraft = await _prepare(online);
++    if (_choices) {
++      pairs.add(await _funding(online, 8));
++      for (var i = 0; i < 4; i++) {
++        pairs.add(await _funding(online, 15));
++      }
++      // Neither input can cover this larger payment alone.
++      pairs.add(await _funding(online, 15, amount: 1100000));
++    } else {
++      changed = await _prepare(online);
++      cancelled = await _prepare(online);
++      draft = await _prepare(online);
++      uiDraft = await _prepare(online);
++    }
 +    expect(calls, [
-+      for (var i = 0; i < 4; i++) ...['getblockcount', 'z_gettreestate']
++      for (var i = 0; i < (_choices ? 6 : 4); i++) ...['getblockcount', 'z_gettreestate']
 +    ]);
 +    await server.close(force: true);
 +    stopped = true;
 +    offline = online.setOffline(offline: true);
 +  });
++
++  if (_choices) {
++    _choicesTests(() => offline, pairs, library == null);
++    return;
++  }
 +
 +  test('real FRB plans, reviews and signs a synthetic payment offline', () async {
 +    final review = PrivacyReview.parse(draft.review);
@@ -899,12 +1163,165 @@ index 0000000..e6ff3f7
 +    await tester.pumpWidget(const SizedBox.shrink());
 +  }, timeout: const Timeout(Duration(minutes: 5)), skip: library == null);
 +}
++
++// The native test wrote a disposable wallet with both kinds of funds. Use
++// one loopback chain snapshot per pair, then sign with that server closed.
++Future<PaymentChoices> _funding(Coin coin, int pools, {int amount = 100000}) => prepareChoices(
++      recipients: [Recipient(address: _destination, amount: BigInt.from(amount), assetBase: Uint8List(32))],
++      options: PaymentOptions(srcPools: pools, recipientPaysFee: false, smartTransparent: false),
++      account: 1,
++      c: coin,
++    );
++
++void _checkFunding(Coin coin, ReviewedPayment payment, bool private) {
++  final plan = toPlan(package: payment.package, c: coin);
++  final spent = plan.inputs.where((i) => i.amount != BigInt.zero);
++  expect(spent.length, 1);
++  expect(spent.single.pool, private ? 3 : 0);
++  expect(spent.single.amount == BigInt.from(1000000), isTrue);
++  expect(plan.fee == BigInt.from(private ? 2000 : 3000), isTrue);
++  expect(plan.outputs.any((o) => o.pool == 3 && o.address == _destination && o.amount == BigInt.from(100000)), isTrue);
++  final assessment = jsonDecode(payment.review!)['assessment'];
++  expect(assessment['sender'], private ? 'hidden' : 'public');
++  expect(assessment['recipients'].single['address'], 'hidden');
++  expect(assessment['recipients'].single['amount'], private ? 'hidden' : 'inferable');
++  expect(PrivacyReview.parse(payment.review).needsAcknowledgement, isFalse);
++}
++
++// Check both plans independently of their order. A label in the widget cannot
++// establish which pool is actually spent by the wallet.
++int _checkPair(Coin coin, PaymentChoices pair) {
++  expect(pair.alternative != null && pair.recommendation != null, isTrue);
++  expect(pair.original.token != pair.alternative!.token, isTrue);
++  final json = pair.recommendation!;
++  expect(json.contains(_destination) || json.contains('100000') || json.contains(pair.original.token), isFalse);
++  final result = jsonDecode(json);
++  expect(result['decision'], 'recommended');
++  final index = result['recommendedIndex'] as int;
++  expect(index, anyOf(0, 1));
++  final payments = [pair.original, pair.alternative!];
++  for (var i = 0; i < payments.length; i++) {
++    _checkFunding(coin, payments[i], i == index);
++    expect(result['assessments'][i], jsonDecode(payments[i].review!)['assessment']);
++  }
++  return index;
++}
++
++void _matchesPlan(Coin coin, ReviewedPayment payment, PcztPackage signed) {
++  final before = toPlan(package: payment.package, c: coin);
++  final after = toPlan(package: signed, c: coin);
++  expect(before.canSign && !before.canBroadcast && signed.canBroadcast, isTrue);
++  expect(listEquals(payment.package.pczt, signed.pczt), isFalse);
++  expect(before.fee == after.fee && listEquals(before.inputs, after.inputs) && listEquals(before.outputs, after.outputs), isTrue);
++}
++
++void _choicesTests(Coin Function() coin, List<PaymentChoices> pairs, bool skip) {
++  test('a shielded-only source stays shielded and signs offline', () async {
++    final restricted = pairs[0];
++    expect(restricted.alternative == null && restricted.recommendation == null, isTrue);
++    _checkFunding(coin(), restricted.original, true);
++    final signed = await _sign(coin(), restricted.original);
++    _matchesPlan(coin(), restricted.original, signed);
++    await _mustReject(_sign(coin(), restricted.original));
++  }, timeout: const Timeout(Duration(minutes: 5)), skip: skip);
++
++  test('swapping packages or discarding a choice invalidates the entire pair', () async {
++    final changed = pairs[1];
++    final cancelled = pairs[2];
++    _checkPair(coin(), changed);
++    _checkPair(coin(), cancelled);
++    await _mustReject(_sign(coin(), changed.original, replacement: changed.alternative!.package));
++    await _mustReject(_sign(coin(), changed.alternative!));
++    discardPaymentReview(token: cancelled.alternative!.token, c: coin());
++    await _mustReject(_sign(coin(), cancelled.original));
++    await _mustReject(_sign(coin(), cancelled.alternative!));
++  }, skip: skip);
++
++  for (final (i, option) in ['original', 'alternative', 'mixed'].indexed) {
++    final selectAlternative = option == 'alternative';
++    final mixed = option == 'mixed';
++    testWidgets('TxPage signs only the selected funding ($option) using the real wallet', (tester) async {
++      final wallet = coin();
++      final pair = pairs[i + 3];
++      final best = mixed ? null : _checkPair(wallet, pair);
++      if (mixed) {
++        expect(pair.alternative == null && pair.recommendation == null, isTrue);
++        expect(jsonDecode(pair.original.review!)['assessment']['status'], 'partial');
++      }
++      final selected = selectAlternative ? pair.alternative! : pair.original;
++      final shown = toPlan(package: selected.package, c: wallet);
++      useInMemoryPrefs({'offline': true});
++      final oldCoin = coinContext.coin;
++      final oldFiles = fileDialogs;
++      final files = _MemoryFiles();
++      coinContext.set(coin: wallet);
++      fileDialogs = files;
++      addTearDown(() {
++        coinContext.set(coin: oldCoin);
++        fileDialogs = oldFiles;
++        files.bytes?.fillRange(0, files.bytes!.length, 0);
++      });
++      await tester.binding.setSurfaceSize(const Size(430, 1450));
++      addTearDown(() => tester.binding.setSurfaceSize(null));
++      await tester.pumpWidget(ProviderScope(
++        child: MaterialApp(navigatorKey: navigatorKey, home: TxPage.choices(pair, account: 1)),
++      ));
++      final sign = find.byTooltip('Sign and save the transaction');
++      await _pumpUntil(tester, () => sign.evaluate().isNotEmpty);
++      expect(find.text('Compare funding'), mixed ? findsNothing : findsOneWidget);
++      expect(find.text('Recommended for privacy'), mixed ? findsNothing : findsOneWidget);
++      if (mixed) {
++        final button = find.ancestor(of: sign, matching: find.byType(IconButton)).first;
++        expect(tester.widget<IconButton>(button).onPressed, isNull);
++        final ack = find.byType(CheckboxListTile);
++        await tester.ensureVisible(ack);
++        await tester.tap(ack);
++        await tester.pumpAndSettle();
++        expect(tester.widget<IconButton>(button).onPressed, isNotNull);
++      }
++      expect(find.text('Fee: ${zatToString(toPlan(package: pair.original.package, c: wallet).fee)}'), findsOneWidget);
++      expect(find.byTooltip('Confirm, broadcast transaction'), findsNothing);
++      if (selectAlternative) {
++        final change = find.byKey(const ValueKey('quantumlens-alternative'));
++        await tester.ensureVisible(change);
++        await tester.tap(change);
++        await tester.pumpAndSettle();
++      }
++      expect(find.text('Fee: ${zatToString(shown.fee)}'), findsOneWidget);
++      final description = PrivacyReview.parse(selected.review);
++      for (final line in description.lines) {
++        expect(find.text(line.$2), findsWidgets);
++      }
++      expect(files.saves, 0);
++      await tester.tap(sign);
++      await _pumpUntil(tester, () => files.bytes != null);
++      expect(files.saves, 1);
++      expect(find.text('Signed transaction saved. You can close this page.'), findsOneWidget);
++      expect(find.text('Compare funding'), findsNothing);
++      await tester.runAsync(() async {
++        final exported = await unpackTransaction(bytes: files.bytes!);
++        _matchesPlan(wallet, selected, exported);
++        final actual = toPlan(package: exported, c: wallet);
++        final pools = actual.inputs.where((i) => i.amount != BigInt.zero).map((i) => i.pool);
++        if (mixed) {
++          expect(pools, unorderedEquals([0, 3]));
++          expect(actual.outputs.any((o) => o.address == _destination && o.amount == BigInt.from(1100000)), isTrue);
++        } else {
++          expect(pools.single, (best == 1) == selectAlternative ? 3 : 0);
++          await _mustReject(_sign(wallet, pair.alternative!));
++        }
++        await _mustReject(_sign(wallet, pair.original));
++      });
++      await tester.pumpWidget(const SizedBox.shrink());
++    }, timeout: const Timeout(Duration(minutes: 5)), skip: skip);
++  }
++}
 diff --git a/test/quantumlens_review_test.dart b/test/quantumlens_review_test.dart
 new file mode 100644
-index 0000000..5bd4eed
+index 0000000..4ac0bfd
 --- /dev/null
 +++ b/test/quantumlens_review_test.dart
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,746 @@
 +import 'dart:async';
 +import 'dart:convert';
 +import 'dart:typed_data' show Uint8List;
@@ -926,6 +1343,7 @@ index 0000000..5bd4eed
 +import 'package:zkool/src/rust/pay.dart';
 +import 'package:zkool/store.dart';
 +import 'package:zkool/utils.dart';
++import 'package:zkool/widgets/quantumlens_choices.dart';
 +import 'package:zkool/widgets/quantumlens_review.dart';
 +
 +import 'platform_fakes.dart';
@@ -949,58 +1367,104 @@ index 0000000..5bd4eed
 +const _fee = 'The transaction fee is public.';
 +
 +String _review(String status) => jsonEncode({
-+  'assessment': {
-+    'status': status,
-+    'sender': 'public',
-+    'recipients': [
-+      if (status == 'partial') {'address': 'public', 'amount': 'public', 'reason': 'transparentOutput'},
-+      {
-+        'address': 'hidden',
-+        'amount': status == 'modeled' ? 'inferable' : 'unknown',
-+        'reason': switch (status) {
-+          'modeled' => 'shielding',
-+          'partial' => 'complex',
-+          _ => 'restricted',
-+        },
++      'assessment': {
++        'status': status,
++        'sender': 'public',
++        'recipients': [
++          if (status == 'partial') {'address': 'public', 'amount': 'public', 'reason': 'transparentOutput'},
++          {
++            'address': 'hidden',
++            'amount': status == 'modeled' ? 'inferable' : 'unknown',
++            'reason': switch (status) {
++              'modeled' => 'shielding',
++              'partial' => 'complex',
++              _ => 'restricted',
++            },
++          },
++        ],
++        'change': ['public'],
++        'fee': 'public',
 +      },
-+    ],
-+    'change': ['public'],
-+    'fee': 'public',
-+  },
-+  'notices': [
-+    if (status == 'restricted')
-+      {'scope': 'transaction', 'code': 'restrictedPlan', 'message': _restricted}
-+    else ...[
-+      if (status == 'partial') {'scope': 'transaction', 'code': 'partialReview', 'message': _partial},
-+      {'scope': 'transaction', 'code': 'publicSender', 'message': 'A funding address is public.'},
-+      if (status == 'partial') ...[
-+        {'scope': 'recipient', 'index': 0, 'code': 'publicRecipient', 'message': 'The address and amount are public.'},
-+        {'scope': 'recipient', 'index': 1, 'code': 'unknownAmount', 'message': 'The address is hidden. The amount visibility is unknown.'},
-+      ] else
-+        {'scope': 'recipient', 'index': 0, 'code': 'shielding', 'message': _shielding},
-+      {'scope': 'change', 'index': 0, 'code': 'publicChange', 'message': _publicChange},
-+      {'scope': 'transaction', 'code': 'publicFee', 'message': _fee},
-+    ],
-+  ],
-+});
++      'notices': [
++        if (status == 'restricted')
++          {'scope': 'transaction', 'code': 'restrictedPlan', 'message': _restricted}
++        else ...[
++          if (status == 'partial') {'scope': 'transaction', 'code': 'partialReview', 'message': _partial},
++          {'scope': 'transaction', 'code': 'publicSender', 'message': 'A funding address is public.'},
++          if (status == 'partial') ...[
++            {'scope': 'recipient', 'index': 0, 'code': 'publicRecipient', 'message': 'The address and amount are public.'},
++            {'scope': 'recipient', 'index': 1, 'code': 'unknownAmount', 'message': 'The address is hidden. The amount visibility is unknown.'},
++          ] else
++            {'scope': 'recipient', 'index': 0, 'code': 'shielding', 'message': _shielding},
++          {'scope': 'change', 'index': 0, 'code': 'publicChange', 'message': _publicChange},
++          {'scope': 'transaction', 'code': 'publicFee', 'message': _fee},
++        ],
++      ],
++    });
 +
 +ReviewedPayment _payment(String? review) => ReviewedPayment(
-+  token: 'test-only',
-+  review: review,
-+  package: PcztPackage(
-+    pczt: Uint8List.fromList([1, 2, 3]),
-+    nSpends: UsizeArray4.init(),
-+    saplingIndices: Uint64List(0),
-+    orchardIndices: Uint64List(0),
-+    ironwoodIndices: Uint64List(0),
-+    canSign: true,
-+    canBroadcast: false,
-+    isIssuance: false,
-+  ),
-+);
++      token: 'test-only',
++      review: review,
++      package: PcztPackage(
++        pczt: Uint8List.fromList([1, 2, 3]),
++        nSpends: UsizeArray4.init(),
++        saplingIndices: Uint64List(0),
++        orchardIndices: Uint64List(0),
++        ironwoodIndices: Uint64List(0),
++        canSign: true,
++        canBroadcast: false,
++        isIssuance: false,
++      ),
++    );
++
++const _samePool = 'The recipient’s address and amount are hidden on the blockchain.';
++PaymentChoices _pair({bool reverse = false, String? malformed}) {
++  final public = _payment(_review('modeled'));
++  final hidden = ReviewedPayment(
++    package: public.package.copyWith(pczt: Uint8List.fromList([4, 5, 6])),
++    token: 'second-test',
++    review: jsonEncode({
++      'assessment': {
++        'status': 'modeled',
++        'sender': 'hidden',
++        'recipients': [
++          {'address': 'hidden', 'amount': 'hidden', 'reason': 'samePool'}
++        ],
++        'change': ['hidden'],
++        'fee': 'public',
++      },
++      'notices': [
++        {'scope': 'recipient', 'index': 0, 'code': 'samePool', 'message': _samePool},
++        {'scope': 'transaction', 'code': 'publicFee', 'message': _fee}
++      ],
++    }),
++  );
++  final drafts = reverse ? [hidden, public] : [public, hidden];
++  final winner = reverse ? 0 : 1;
++  final advantages = [
++    {'field': 'sender'},
++    {'field': 'recipientAmount', 'index': 0},
++    {'field': 'publicChange'},
++  ];
++  return PaymentChoices(
++    original: drafts[0],
++    alternative: drafts[1],
++    recommendation: malformed ??
++        jsonEncode({
++          'decision': 'recommended',
++          'recommendedIndex': winner,
++          'shortlist': [winner],
++          'message': 'One option reveals less on the blockchain.',
++          'assessments': [for (final p in drafts) jsonDecode(p.review!)['assessment']],
++          'comparisons': [
++            {'left': 0, 'right': 1, 'leftAdvantages': reverse ? advantages : [], 'rightAdvantages': reverse ? [] : advantages}
++          ],
++        }),
++  );
++}
 +
 +class _Api implements RustLibApi {
-+  late Completer<ReviewedPayment> prepared;
++  late Completer<PaymentChoices> prepared;
 +  final discarded = <String>[];
 +  final signatures = <(PcztPackage, int, Coin, String, String?)>[];
 +  int preparations = 0;
@@ -1027,7 +1491,7 @@ index 0000000..5bd4eed
 +  Future<List<TxNote>> crateApiAccountListNotes({required int account, required Coin c}) async => [];
 +
 +  @override
-+  Future<ReviewedPayment> crateApiPayPrepareReviewed({
++  Future<PaymentChoices> crateApiPayPrepareChoices({
 +    required List<Recipient> recipients,
 +    required PaymentOptions options,
 +    required int account,
@@ -1038,8 +1502,22 @@ index 0000000..5bd4eed
 +  }
 +
 +  @override
-+  TxPlan crateApiPayToPlan({required PcztPackage package, required Coin c}) =>
-+      TxPlan(height: 1, inputs: [], outputs: [], fee: BigInt.from(2000), canSign: package.canSign, canBroadcast: package.canBroadcast);
++  TxPlan crateApiPayToPlan({required PcztPackage package, required Coin c}) {
++    final hidden = package.pczt.first == 4;
++    return TxPlan(
++        height: 1,
++        inputs: [
++          TxPlanIn(pool: hidden ? 3 : 0, amount: BigInt.from(12000), assetName: 'ZEC'),
++          TxPlanIn(pool: 2, amount: BigInt.zero, assetName: 'ZEC'),
++        ],
++        outputs: [
++          TxPlanOut(pool: 3, address: 'synthetic', amount: BigInt.from(1000), assetName: 'ZEC'),
++          TxPlanOut(pool: hidden ? 3 : 0, address: hidden ? 'choice-output' : 'original-output', amount: BigInt.from(hidden ? 8000 : 9000), assetName: 'ZEC'),
++        ],
++        fee: BigInt.from(hidden ? 3000 : 2000),
++        canSign: package.canSign,
++        canBroadcast: package.canBroadcast);
++  }
 +
 +  @override
 +  void crateApiPayDiscardPaymentReview({required String token, required Coin c}) => discarded.add(token);
@@ -1087,27 +1565,27 @@ index 0000000..5bd4eed
 +}
 +
 +Account _account() => Account(
-+  coin: 0,
-+  id: 1,
-+  name: 'synthetic',
-+  aindex: 0,
-+  dindex: 0,
-+  useInternal: true,
-+  birth: 1,
-+  folder: const Folder(id: 0, name: ''),
-+  position: 0,
-+  hidden: false,
-+  saved: true,
-+  enabled: true,
-+  internal: false,
-+  incomingOnly: false,
-+  fixedInternalChange: false,
-+  frost: false,
-+  hw: 0,
-+  height: 1,
-+  time: 0,
-+  balance: BigInt.zero,
-+);
++      coin: 0,
++      id: 1,
++      name: 'synthetic',
++      aindex: 0,
++      dindex: 0,
++      useInternal: true,
++      birth: 1,
++      folder: const Folder(id: 0, name: ''),
++      position: 0,
++      hidden: false,
++      saved: true,
++      enabled: true,
++      internal: false,
++      incomingOnly: false,
++      fixedInternalChange: false,
++      frost: false,
++      hw: 0,
++      height: 1,
++      time: 0,
++      balance: BigInt.zero,
++    );
 +
 +void main() {
 +  TestWidgetsFlutterBinding.ensureInitialized();
@@ -1134,7 +1612,7 @@ index 0000000..5bd4eed
 +  tearDownAll(RustLib.dispose);
 +
 +  Future<GoRouter> open(WidgetTester tester, Widget page, {bool offline = false, Account? account, bool locked = false, _Lock? lock}) async {
-+    api.prepared = Completer<ReviewedPayment>();
++    api.prepared = Completer<PaymentChoices>();
 +    useInMemoryPrefs({'offline': offline, 'pin_lock': locked});
 +    final router = GoRouter(
 +      navigatorKey: navigatorKey,
@@ -1144,7 +1622,7 @@ index 0000000..5bd4eed
 +          builder: (_, state) => const Scaffold(body: Text('Home')),
 +        ),
 +        GoRoute(path: '/start', builder: (_, state) => page),
-+        GoRoute(path: '/tx', builder: (_, state) => TxPage.reviewed(state.extra as ReviewedPayment, account: 1)),
++        GoRoute(path: '/tx', builder: (_, state) => TxPage.choices(state.extra as PaymentChoices, account: 1)),
 +      ],
 +    );
 +    addTearDown(router.dispose);
@@ -1180,7 +1658,7 @@ index 0000000..5bd4eed
 +  final ack = find.byType(CheckboxListTile);
 +  bool enabled(WidgetTester tester, Finder action) =>
 +      tester.widget<IconButton>(find.ancestor(of: action, matching: find.byType(IconButton)).first).onPressed != null;
-+  Send2Page options() => Send2Page([Recipient(address: 'synthetic', amount: BigInt.one, assetBase: Uint8List(32))], account: 1);
++  Send2Page options() => Send2Page([Recipient(address: 'synthetic', amount: BigInt.from(1000), assetBase: Uint8List(32))], account: 1);
 +  Future<void> tap(WidgetTester tester, Finder target) async {
 +    await tester.ensureVisible(target);
 +    await tester.pumpAndSettle();
@@ -1188,12 +1666,153 @@ index 0000000..5bd4eed
 +    await tester.pumpAndSettle();
 +  }
 +
++  final chooseOriginal = find.byKey(const ValueKey('quantumlens-original'));
++  final chooseAlternative = find.byKey(const ValueKey('quantumlens-alternative'));
++
++  testWidgets('Send presents both funding options and signs only the one explicitly selected', (tester) async {
++    final choices = _pair();
++    await open(tester, options());
++    await tester.tap(prepare);
++    await tester.pump();
++    api.prepared.complete(choices);
++    await tester.pumpAndSettle();
++    expect(find.text('Compare funding'), findsOneWidget);
++    expect(find.text('Recommended for privacy'), findsOneWidget);
++    expect(find.text('Original · Transparent'), findsOneWidget);
++    expect(find.text('Alternative · Ironwood'), findsOneWidget);
++    expect(find.text('Fee ${zatToString(BigInt.from(2000))} ZEC'), findsOneWidget);
++    expect(find.text('Fee ${zatToString(BigInt.from(3000))} ZEC'), findsOneWidget);
++    expect(find.text(_shielding), findsOneWidget);
++    expect(find.text(_samePool), findsNothing);
++    expect(find.text('Fee: ${zatToString(BigInt.from(2000))}'), findsOneWidget);
++    await tap(tester, chooseAlternative);
++    expect(find.text('Fee: ${zatToString(BigInt.from(3000))}'), findsOneWidget);
++    expect(find.text(_samePool), findsOneWidget);
++    expect(find.text(_shielding), findsNothing);
++    expect(api.signatures, isEmpty);
++    expect(api.discarded, isEmpty);
++    await tester.scrollUntilVisible(find.textContaining('choice-output'), 250, scrollable: find.byType(Scrollable).first);
++    expect(find.textContaining('original-output'), findsNothing);
++    expect(find.textContaining('Address: synthetic'), findsOneWidget);
++    await tap(tester, send);
++    expect(api.signatures, isEmpty);
++    await tap(tester, find.text('Ok'));
++    final chosen = choices.alternative!;
++    expect(api.signatures, [(chosen.package, 1, coinContext.coin, chosen.token, chosen.review)]);
++    expect(api.broadcasts, 1);
++    expect(chooseAlternative, findsNothing);
++  });
++
++  testWidgets('a narrow screen with large text stacks both fees and describes inferable amounts', (tester) async {
++    final pair = _pair();
++    final coin = coinContext.coin;
++    final comparison = FundingComparison.read(
++      pair,
++      toPlan(package: pair.original.package, c: coin),
++      toPlan(package: pair.alternative!.package, c: coin),
++      poolToString,
++    )!;
++    await tester.binding.setSurfaceSize(const Size(320, 640));
++    addTearDown(() => tester.binding.setSurfaceSize(null));
++    int? selected;
++    await tester.pumpWidget(MaterialApp(
++      theme: ThemeData.dark(),
++      home: Scaffold(
++          body: MediaQuery(
++        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
++        child: SingleChildScrollView(child: QuantumLensChoices(comparison: comparison, selected: 0, onSelect: (value) => selected = value)),
++      )),
++    ));
++    expect(tester.takeException(), isNull);
++    expect(tester.getBottomLeft(chooseOriginal).dy, lessThan(tester.getTopLeft(chooseAlternative).dy));
++    expect(find.textContaining('Amount may be inferred'), findsOneWidget);
++    expect(find.textContaining('Amount hidden'), findsOneWidget);
++    expect(find.textContaining('Recipient address hidden'), findsNWidgets(2));
++    expect(selected, isNull);
++    await tap(tester, find.text('Alternative · Ironwood'));
++    expect(selected, 1);
++  });
++
++  testWidgets('the original can be recommended and reselected for offline signing', (tester) async {
++    final choices = _pair(reverse: true);
++    await open(tester, TxPage.choices(choices, account: 1), offline: true);
++    expect(find.descendant(of: chooseOriginal, matching: find.text('Recommended for privacy')), findsOneWidget);
++    await tap(tester, chooseAlternative);
++    await tap(tester, chooseOriginal);
++    await tap(tester, save);
++    expect(api.signatures.single.$4, choices.original.token);
++    expect(files.saves, 1);
++    expect(api.broadcasts, 0);
++  });
++
++  for (final change in ['cancel', 'expiry', 'lock', 'mutated sibling']) {
++    testWidgets('both funding options become unusable after $change', (tester) async {
++      final choices = _pair();
++      final lock = _Lock();
++      await open(tester, TxPage.choices(choices, account: 1), lock: lock);
++      await tap(tester, chooseAlternative);
++      switch (change) {
++        case 'cancel':
++          await tap(tester, find.byTooltip('Cancel, do NOT send'));
++        case 'expiry':
++          await tester.pump(const Duration(minutes: 11));
++        case 'lock':
++          lock.relock();
++          await tester.pump();
++          lock.unlock();
++          await tester.pumpAndSettle();
++        case 'mutated sibling':
++          choices.original.package.pczt[1]++;
++          await tap(tester, send);
++      }
++      expect(chooseAlternative, findsNothing);
++      expect(api.signatures, isEmpty);
++      expect(api.discarded, hasLength(1));
++      expect(api.broadcasts, 0);
++    });
++  }
++
++  for (final malformed in ['invalid-json', 'invalid-index', 'reversed-assessments', 'no-winner']) {
++    testWidgets('a malformed comparison ($malformed) keeps only the original payment', (tester) async {
++      final data = jsonDecode(_pair().recommendation!);
++      switch (malformed) {
++        case 'invalid-index':
++          data['recommendedIndex'] = 2;
++        case 'reversed-assessments':
++          data['assessments'] = (data['assessments'] as List).reversed.toList();
++        case 'no-winner':
++          data['decision'] = 'tie';
++      }
++      final choices = _pair(malformed: malformed == 'invalid-json' ? '{"private' : jsonEncode(data));
++      await open(tester, TxPage.choices(choices, account: 1), offline: true);
++      expect(chooseAlternative, findsNothing);
++      expect(find.text('Recommended for privacy'), findsNothing);
++      expect(find.text(_shielding), findsOneWidget);
++      await tap(tester, save);
++      expect(api.signatures.single.$4, choices.original.token);
++    });
++  }
++
++  testWidgets('switching back to the original leaves a canceled confirmation unsigned', (tester) async {
++    final choices = _pair();
++    await open(tester, TxPage.choices(choices, account: 1));
++    await tap(tester, chooseAlternative);
++    await tap(tester, chooseOriginal);
++    await tap(tester, send);
++    await tap(tester, find.text('Cancel'));
++    expect(find.text(_shielding), findsOneWidget);
++    expect(find.text(_samePool), findsNothing);
++    expect(api.signatures, isEmpty);
++    expect(api.broadcasts, 0);
++    expect(api.discarded, isEmpty);
++  });
++
 +  testWidgets('Send opens the review before confirmation and Cancel never signs', (tester) async {
 +    await open(tester, options());
 +    await tester.tap(prepare);
 +    await tester.pump();
 +    expect(enabled(tester, prepare), isFalse);
-+    api.prepared.complete(_payment(_review('modeled')));
++    api.prepared.complete(PaymentChoices(original: _payment(_review('modeled'))));
 +    await tester.pumpAndSettle();
 +    expect(api.preparations, 1);
 +    expect(find.text('QuantumLens privacy review'), findsOneWidget);
@@ -1334,7 +1953,7 @@ index 0000000..5bd4eed
 +    await tester.pump();
 +    router.pop();
 +    await tester.pumpAndSettle();
-+    api.prepared.complete(_payment(_review('modeled')));
++    api.prepared.complete(PaymentChoices(original: _payment(_review('modeled'))));
 +    await tester.pumpAndSettle();
 +    expect(find.text('Home'), findsOneWidget);
 +    expect(api.discarded, ['test-only']);
@@ -1347,7 +1966,7 @@ index 0000000..5bd4eed
 +    await tester.tap(prepare);
 +    await tester.pump();
 +    page.recipients.single.assetBase[0] = 1;
-+    api.prepared.complete(_payment(_review('modeled')));
++    api.prepared.complete(PaymentChoices(original: _payment(_review('modeled'))));
 +    await tester.pumpAndSettle();
 +    expect(api.discarded, ['test-only']);
 +    expect(find.text(_shielding), findsNothing);

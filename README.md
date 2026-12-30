@@ -7,6 +7,7 @@
   <a href="docs/SDK_COMPATIBILITY.md"><strong>Compatibility</strong></a> &nbsp; · &nbsp;
   <a href="#build-and-run-the-examples"><strong>Quickstart</strong></a> &nbsp; · &nbsp;
   <a href="integrations/zingo-pc/README.md"><strong>Zingo PC</strong></a> &nbsp; · &nbsp;
+  <a href="#zkool-confirmation-and-signing"><strong>Zkool</strong></a> &nbsp; · &nbsp;
   <a href="CONTRIBUTING.md"><strong>Contribute</strong></a>
 </p>
 
@@ -135,7 +136,11 @@ The [Windows x64 replay](integrations/zingo-pc/windows/README.md) displays recor
 
 ### Zkool confirmation and signing
 
-The [Zkool integration](integrations/zkool/README.md) adds a privacy review to the Flutter confirmation screen. The wallet plans the payment, keeps sensitive details local and sends only pool categories to the SDK. Before software signing, Rust checks the exact unsigned package and review against a single-use record. A changed or expired payment must be prepared again. The Linux tests use a synthetic wallet and sign without broadcasting. This is a local integration against pinned source. No upstream adoption or production approval is implied.
+The [Zkool integration](integrations/zkool/README.md) shows how the same payment can reveal different details depending on which funds the wallet uses. When a second eligible plan is available, Flutter shows both fees, the privacy differences and the SDK's recommendation. The original stays selected until the user chooses otherwise.
+
+<p align="center"><a href="integrations/zkool/choices.png"><img src="integrations/zkool/choices.png" width="640" alt="Zkool confirmation for a synthetic payment. Ironwood funding hides the amount while transparent funding can reveal it."></a></p>
+
+The wallet binds each review to the exact unsigned payment. Signing or discarding either option invalidates the pair. The Linux tests use Zkool's own software signer with synthetic transparent, Ironwood and mixed inputs. They stop before broadcast. This is a source prototype against a pinned checkout. No upstream adoption or production approval is implied.
 
 ## Build and run the examples
 
