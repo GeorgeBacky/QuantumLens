@@ -32,6 +32,10 @@ flutter test --no-pub -r expanded test/quantumlens_review_test.dart \
 # Without a library the opt-in tests would be skipped by an upstream test sweep.
 export QUANTUMLENS_NATIVE_LIB="$CARGO_TARGET_DIR/debug/librlz.so"
 test -s "$QUANTUMLENS_NATIVE_LIB"
-RUST_LOG=warn NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
-  flutter test --no-pub -r expanded test/quantumlens_native_test.dart
+for shielding in false true; do
+  echo "Testing local software signing with QUANTUMLENS_SHIELDING=$shielding"
+  RUST_LOG=warn NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+    flutter test --no-pub -r expanded --dart-define="QUANTUMLENS_SHIELDING=$shielding" \
+    test/quantumlens_native_test.dart
+done
 printf '%s\n' "$locks" | sha256sum --check

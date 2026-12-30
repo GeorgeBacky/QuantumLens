@@ -4,7 +4,7 @@ The [Flutter patch](flutter.patch) displays a local privacy review in **Send →
 
 <p align="center"><img src="review.png" width="330" alt="Zkool transaction screen showing the funding address, recipient amount, change and public fee"></p>
 
-The illustration uses the actual Flutter widgets, a dark theme and invented values from a widget test. The separate signing fixture spends a synthetic transparent input.
+The illustration uses the actual Flutter widgets, a dark theme and invented values from a widget test. The signing tests spend a synthetic transparent input. One pays a transparent address. The other pays an Ironwood receiver and checks the warning that the recipient address is hidden while the amount may be inferred. Neither case spends a shielded note.
 
 ## Review and sign locally
 
@@ -42,11 +42,11 @@ flutter build linux --debug --no-pub
 
 | Test boundary | Evidence |
 | --- | --- |
-| Native Rust | Six focused cases include wallet and account isolation, mutation, expiry, cancellation, concurrent consumption, capacity, Ironwood classification and transparent signing with signature verification. |
+| Native Rust | Seven focused cases include wallet and account isolation, mutation, expiry, cancellation, concurrent consumption, capacity, Ironwood classification and verification of the transparent input signature for both destinations. |
 | Flutter screens | Twenty-five review cases use a fake signer, plus thirty existing send and PIN tests. They exercise labels, large text, warnings, relocking, stale results and duplicate actions. |
-| Flutter to Rust | Two tests load the built native library. They create an empty wallet database in a temporary directory, seed only a public test fixture, and use a loopback server for chain height and empty tree states. The server closes before signing. The second test uses the real confirmation screen with an in-memory destination for the signed file. |
+| Flutter to Rust | Two tests run for each destination with the built native library. They create an empty wallet database in a temporary directory, seed only a public test fixture, and use a loopback server for chain height and empty tree states. The server closes before signing. The second test uses the real confirmation screen with an in-memory destination for the signed file. |
 
-Dependency installation and code generation may require network access. The native integration test uses Python to prepare the empty test database. Run it only through the dedicated harness. The real bridge tests are opt-in through `QUANTUMLENS_NATIVE_LIB`, set by the script. Confirm both tests ran. Keep the [Zkool MIT notice](LICENSE.zkool) with the patches.
+Dependency installation and code generation may require network access. The native integration test uses Python to prepare the empty test database. Run it only through the dedicated harness. The real bridge tests are opt-in through `QUANTUMLENS_NATIVE_LIB`, set by the script. Confirm both tests ran with `QUANTUMLENS_SHIELDING` set to false and again with it set to true. Keep the [Zkool MIT notice](LICENSE.zkool) with the patches.
 
 ## Lightweight planner trial
 
