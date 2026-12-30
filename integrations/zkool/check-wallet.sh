@@ -21,7 +21,8 @@ flutter_rust_bridge_codegen generate --rust-input crate::api --rust-root rust/ \
   --dart-output lib/src/rust --no-build-runner --no-auto-upgrade-dependency
 printf '%s\n' "$locks" | sha256sum --check
 cargo build --frozen -p rlz --lib
-dart analyze lib/widgets/quantumlens_review.dart lib/pages/tx.dart lib/pages/send.dart \
+dart analyze lib/widgets/quantumlens_review.dart lib/widgets/quantumlens_choices.dart \
+  lib/pages/tx.dart lib/pages/send.dart \
   lib/router.dart test/quantumlens_review_test.dart test/quantumlens_native_test.dart
 
 flutter test --no-pub -r expanded test/quantumlens_review_test.dart \
@@ -38,4 +39,26 @@ for shielding in false true; do
     flutter test --no-pub -r expanded --dart-define="QUANTUMLENS_SHIELDING=$shielding" \
     test/quantumlens_native_test.dart
 done
+
+# Give the bridge one synthetic wallet with both kinds of funds. Use a
+# private, disposable directory. Never accept a wallet path from the caller.
+echo "Testing shielded inputs and both funding choices through Flutter"
+python3 -I - <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+with tempfile.TemporaryDirectory(prefix="zkool-quantumlens-", dir="/tmp") as work:
+    env = dict(os.environ, QUANTUMLENS_FIXTURE=work, RUST_LOG="warn",
+               NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+    subprocess.run(["cargo", "test", "--frozen", "-p", "rlz", "--no-default-features",
+                    "--lib", "export_quantumlens_fixture", "--", "--ignored"],
+                   env=env, check=True)
+    if not all((Path(work) / name).stat().st_size for name in ("fixture.db", "ironwood.hex")):
+        raise RuntimeError("Missing synthetic wallet data")
+    subprocess.run(["flutter", "test", "--no-pub", "-r", "expanded",
+                    "--dart-define=QUANTUMLENS_CHOICES=true", "test/quantumlens_native_test.dart"],
+                   env=env, check=True)
+PY
 printf '%s\n' "$locks" | sha256sum --check

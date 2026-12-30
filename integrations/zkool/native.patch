@@ -10,15 +10,14 @@ index db0a509..63ef04b 100644
 @@ -884,0 +888 @@ impl Coin {
 +            payment_reviews: Default::default(),
 diff --git a/rust/src/api/pay.rs b/rust/src/api/pay.rs
-index a329ab9..d2427be 100644
+index a329ab9..8937cc3 100644
 --- a/rust/src/api/pay.rs
 +++ b/rust/src/api/pay.rs
 @@ -11 +11 @@ use crate::{
 -        plan::{plan_transaction, PaymentRequest, PlanMode},
-+        plan::{plan_with_review, PaymentRequest, PlanMode},
-@@ -54,0 +55,35 @@ pub async fn prepare(
-+    let (package, _) = prepare_payment(recipients, options, account, c).await?;
-+    Ok(package)
++        plan::{plan_payment, PaymentRequest, PlanMode, PlannedPayment},
+@@ -54,0 +55,55 @@ pub async fn prepare(
++    Ok(prepare_payment(recipients, options, account, c, false).await?.package)
 +}
 +
 +/// Only used between local preparation and confirmation. Neither the review
@@ -37,8 +36,28 @@ index a329ab9..d2427be 100644
 +    account: u32,
 +    c: &Coin,
 +) -> Result<ReviewedPayment> {
-+    let (package, review) = prepare_payment(recipients, options, account, c).await?;
-+    crate::pay::reviews::bind(c, account, package, review)
++    let plan = prepare_payment(recipients, options, account, c, false).await?;
++    crate::pay::reviews::bind(c, account, plan.package, plan.review)
++}
++
++/// Both plans describe one payment. Using or discarding either review
++/// invalidates both. A recommendation never authorizes or selects a plan.
++#[derive(Clone)]
++pub struct PaymentChoices {
++    pub original: ReviewedPayment,
++    pub alternative: Option<ReviewedPayment>,
++    pub recommendation: Option<String>,
++}
++
++#[cfg_attr(feature = "flutter", frb)]
++pub async fn prepare_choices(
++    recipients: &[Recipient],
++    options: PaymentOptions,
++    account: u32,
++    c: &Coin,
++) -> Result<PaymentChoices> {
++    let plans = prepare_payment(recipients, options, account, c, true).await?;
++    crate::pay::reviews::bind_choices(c, account, plans)
 +}
 +
 +#[cfg_attr(feature = "flutter", frb(sync))]
@@ -51,11 +70,12 @@ index a329ab9..d2427be 100644
 +    options: PaymentOptions,
 +    account: u32,
 +    c: &Coin,
-+) -> Result<(PcztPackage, Option<String>)> {
-@@ -73 +108 @@ pub async fn prepare(
++    offer_choices: bool,
++) -> Result<PlannedPayment> {
+@@ -73 +128 @@ pub async fn prepare(
 -        plan_transaction(network, &mut *connection, &mut client, account, &request, &mode).await
-+        plan_with_review(network, &mut *connection, &mut client, account, &request, &mode).await
-@@ -77,0 +113,37 @@ pub async fn prepare(
++        plan_payment(network, &mut *connection, &mut client, account, &request, &mode, offer_choices).await
+@@ -77,0 +133,45 @@ pub async fn prepare(
 +/// Consume the displayed draft before touching prover parameters or keys.
 +/// The wallet still chooses the signer, validates and signs in the usual way.
 +#[cfg(any(test, feature = "flutter"))]
@@ -65,11 +85,19 @@ index a329ab9..d2427be 100644
 +    payment: ReviewedPayment,
 +    sink: &S,
 +) -> Result<PcztPackage> {
-+    let ReviewedPayment { package, token, review } = payment;
-+    crate::pay::reviews::consume(c, account, &package, &token, review.as_deref())?;
-+    crate::pay::plan::ensure_sapling_params_for(c, &package).await?;
-+    let mut connection = c.get_connection().await?;
-+    crate::pay::sign::sign(&c.network(), &mut connection, account, package, sink).await
++    use tracing::instrument::WithSubscriber;
++    // The upstream signer traces derivation indices and spend categories.
++    // Scope the quiet subscriber to each poll of this future. Other work
++    // on the executor keeps its normal diagnostics, including across awaits.
++    async {
++        let ReviewedPayment { package, token, review } = payment;
++        crate::pay::reviews::consume(c, account, &package, &token, review.as_deref())?;
++        crate::pay::plan::ensure_sapling_params_for(c, &package).await?;
++        let mut connection = c.get_connection().await?;
++        crate::pay::sign::sign(&c.network(), &mut connection, account, package, sink).await
++    }
++    .with_subscriber(tracing::subscriber::NoSubscriber::default())
++    .await
 +}
 +
 +#[cfg(feature = "flutter")]
@@ -93,29 +121,339 @@ index a329ab9..d2427be 100644
 +    Ok(())
 +}
 +
+diff --git a/rust/src/pay/choices.rs b/rust/src/pay/choices.rs
+new file mode 100644
+index 0000000..bb19b97
+--- /dev/null
++++ b/rust/src/pay/choices.rs
+@@ -0,0 +1,294 @@
++//! Funding alternatives for one local payment. Both candidates use the same
++//! account snapshot and request. No prices or payment data leave the planner.
++use super::{
++    plan::{plan_outputs, PaymentRequest, PlanInputs, PlanMode, PlanOutputs},
++    pool::{ALL_SHIELDED_POOLS, POOL_IRONWOOD, POOL_ORCHARD, POOL_SAPLING, POOL_TRANSPARENT},
++    quantumlens,
++};
++use crate::api::coin::Network;
++use quantum_core::recommendation::Decision;
++
++/// Search lazily. Prefer shielded funding, try single pools, then consider
++/// mixed funding excluding one of the original sources. The four-pool wallet
++/// has at most eight distinct masks here. Never broaden the user's mask.
++pub(super) fn alternatives<'a>(
++    network: &'a Network,
++    height: u32,
++    request: &'a PaymentRequest,
++    mode: &'a PlanMode<'a>,
++    original: &'a PlanOutputs,
++) -> impl Iterator<Item = (PlanOutputs, String)> + 'a {
++    let mut masks = Vec::new();
++    if matches!(mode, PlanMode::Standard) && !request.recipient_pays_fee {
++        let mut available = 0u8;
++        let mut used = 0u8;
++        for (pool, notes) in original.input_pools.iter().enumerate() {
++            if !notes.is_empty() {
++                available |= 1 << pool;
++            }
++            if notes.iter().any(|note| note.is_used()) {
++                used |= 1 << pool;
++            }
++        }
++        for funds in [
++            POOL_IRONWOOD,
++            ALL_SHIELDED_POOLS,
++            POOL_SAPLING,
++            POOL_ORCHARD,
++            POOL_TRANSPARENT,
++            !POOL_IRONWOOD,
++            !POOL_SAPLING,
++            !POOL_ORCHARD,
++        ] {
++            let mask = request.src_pools & available & funds;
++            if mask != 0 && mask & used != used && !masks.contains(&mask) {
++                masks.push(mask);
++            }
++        }
++    }
++
++    masks.into_iter().filter_map(move |src_pools| {
++        // Standard selection only marks spends and filters ineligible notes.
++        // Reuse that filtered inventory, resetting spend markers for this run.
++        let mut input_pools = original.input_pools.clone();
++        for note in input_pools.iter_mut().flatten() {
++            note.remaining = note.amount;
++        }
++        let other = plan_outputs(PlanInputs {
++            network,
++            height,
++            cost_per_action: original.cost_per_action,
++            input_pools,
++            request: PaymentRequest {
++                src_pools,
++                ..request.clone()
++            },
++            mode: mode.clone(),
++        })
++        .ok()?;
++        // Check the original request on BOTH sides (including ordered
++        // recipients, resolved receivers, amounts, both memo forms and pools).
++        let comparison =
++            quantumlens::compare(network, height, mode, request, [original, &other]).ok()?;
++        if !matches!(
++            comparison.decision,
++            Decision::Recommended | Decision::Tradeoff
++        ) {
++            return None;
++        }
++        Some((other, serde_json::to_string(&comparison).ok()?))
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{
++        api::coin::Coin,
++        pay::{pool::*, InputNote, Recipient},
++    };
++    use zcash_keys::address::UnifiedAddress;
++
++    const HEIGHT: u32 = 3_685_000;
++
++    fn fixture(network: &Network) -> PaymentRequest {
++        let sk = orchard::keys::SpendingKey::from_bytes([7u8; 32])
++            .into_option()
++            .unwrap();
++        let receiver = orchard::keys::FullViewingKey::from(&sk)
++            .address_at(0u32, orchard::keys::Scope::External);
++        let address = UnifiedAddress::from_receivers(Some(receiver), None, None, None, None)
++            .unwrap()
++            .encode(network);
++        PaymentRequest {
++            recipients: vec![Recipient {
++                address,
++                amount: 100_000,
++                user_memo: Some("example only".into()),
++                ..Default::default()
++            }],
++            src_pools: ALL_POOLS,
++            ..Default::default()
++        }
++    }
++
++    fn inputs(mask: u8) -> Vec<Vec<InputNote>> {
++        (0..4)
++            .map(|pool| {
++                if mask & (1 << pool) == 0 {
++                    return vec![];
++                }
++                vec![InputNote {
++                    id: u32::from(pool) + 71,
++                    height: HEIGHT - 1,
++                    amount: 1_000_000,
++                    remaining: 1_000_000,
++                    pool,
++                    id_asset: None,
++                    asset_base: vec![0; 32],
++                    taddress: (pool == 0).then_some(4),
++                    uncompressed: false,
++                    post_quantum: false,
++                    locked: false,
++                }]
++            })
++            .collect()
++    }
++
++    fn plan(network: &Network, request: &PaymentRequest, mask: u8) -> PlanOutputs {
++        plan_outputs(PlanInputs {
++            network,
++            height: HEIGHT,
++            cost_per_action: 1_000,
++            input_pools: inputs(mask),
++            request: request.clone(),
++            mode: PlanMode::Standard,
++        })
++        .unwrap()
++    }
++
++    #[test]
++    fn quantumlens_choices_preserve_order_and_compare_real_funding_in_both_directions() {
++        let network = Coin::new(Some(0)).network();
++        let request = fixture(&network);
++        for (pool, other, best) in [(0, 3, 1), (3, 0, 0)] {
++            let mut first = plan(&network, &request, 1 << pool);
++            // The first solver left this valid funding source unspent.
++            first.input_pools[other] = inputs(1 << other)[other].clone();
++            let (second, json) =
++                alternatives(&network, HEIGHT, &request, &PlanMode::Standard, &first)
++                    .next()
++                    .expect("a different funding source covers the same payment");
++            assert!(second.input_pools[other][0].is_used());
++            assert_eq!(second.cost_per_action, first.cost_per_action);
++            assert_eq!(
++                first.recipient_states[0].recipient.user_memo,
++                second.recipient_states[0].recipient.user_memo
++            );
++            let report: serde_json::Value = serde_json::from_str(&json).unwrap();
++            assert_eq!(report["decision"], "recommended");
++            assert_eq!(report["recommendedIndex"], best);
++            assert_eq!(report["assessments"].as_array().unwrap().len(), 2);
++            for item in [
++                "example only",
++                "100000",
++                request.recipients[0].address.as_str(),
++            ] {
++                assert!(!json.contains(item));
++            }
++        }
++    }
++
++    #[test]
++    fn quantumlens_choices_do_not_offer_ties_locked_or_insufficient_funds() {
++        let network = Coin::new(Some(0)).network();
++        let request = fixture(&network);
++        let mut first = plan(&network, &request, POOL_IRONWOOD);
++        first.input_pools[0] = inputs(POOL_TRANSPARENT)[0].clone();
++        first.input_pools[0][0].locked = true;
++        assert!(
++            alternatives(&network, HEIGHT, &request, &PlanMode::Standard, &first)
++                .next()
++                .is_none()
++        );
++        first.input_pools[0][0].locked = false;
++        first.input_pools[0][0].amount = 50_000;
++        assert!(
++            alternatives(&network, HEIGHT, &request, &PlanMode::Standard, &first)
++                .next()
++                .is_none()
++        );
++
++        // The same public output funded from either shielded pool has
++        // equal modeled exposure. Neither alternative improves privacy.
++        let mut request = request;
++        request.recipients[0].address =
++            crate::pay::plan::tests::assembly::recipient_address(&network);
++        request.recipients[0].user_memo = None;
++        let mut first = plan(&network, &request, POOL_IRONWOOD);
++        first.input_pools[1] = inputs(POOL_SAPLING)[1].clone();
++        let other = plan(&network, &request, POOL_SAPLING);
++        let pair = quantumlens::compare(
++            &network,
++            HEIGHT,
++            &PlanMode::Standard,
++            &request,
++            [&first, &other],
++        )
++        .unwrap();
++        assert_eq!(pair.decision, Decision::Tie);
++        assert!(
++            alternatives(&network, HEIGHT, &request, &PlanMode::Standard, &first)
++                .next()
++                .is_none()
++        );
++    }
++
++    #[test]
++    fn quantumlens_choices_do_not_trace_selection_data() {
++        use std::sync::{
++            atomic::{AtomicUsize, Ordering},
++            Arc,
++        };
++        let network = Coin::new(Some(0)).network();
++        let request = fixture(&network);
++        let writes = Arc::new(AtomicUsize::new(0));
++        let counter = writes.clone();
++        let sink = tracing_subscriber::fmt()
++            .with_writer(move || {
++                counter.fetch_add(1, Ordering::Relaxed);
++                std::io::sink()
++            })
++            .finish();
++        tracing::subscriber::with_default(sink, || {
++            tracing::info!("synthetic test probe");
++            assert!(writes.swap(0, Ordering::Relaxed) > 0);
++            let first = plan(&network, &request, POOL_TRANSPARENT | POOL_IRONWOOD);
++            assert!(
++                alternatives(&network, HEIGHT, &request, &PlanMode::Standard, &first)
++                    .next()
++                    .is_some()
++            );
++            assert_eq!(writes.load(Ordering::Relaxed), 0);
++        });
++    }
++
++    #[test]
++    fn quantumlens_choices_do_not_widen_masks_or_compare_other_intents() {
++        let network = Coin::new(Some(0)).network();
++        let request = fixture(&network);
++        let first = plan(&network, &request, POOL_TRANSPARENT | POOL_IRONWOOD);
++        let offered = |request: &PaymentRequest| {
++            alternatives(&network, HEIGHT, request, &PlanMode::Standard, &first)
++                .next()
++                .is_some()
++        };
++        assert!(offered(&request));
++        for change in [
++            |r: &mut PaymentRequest| r.src_pools = POOL_TRANSPARENT,
++            |r: &mut PaymentRequest| r.src_pools = POOL_IRONWOOD,
++            |r: &mut PaymentRequest| r.recipient_pays_fee = true,
++            |r: &mut PaymentRequest| r.recipients[0].amount += 1,
++            |r: &mut PaymentRequest| r.recipients[0].user_memo = None,
++            |r: &mut PaymentRequest| r.recipients[0].memo_bytes = Some(vec![9]),
++        ] {
++            let mut changed = request.clone();
++            change(&mut changed);
++            assert!(!offered(&changed));
++        }
++        assert!(
++            alternatives(&network, HEIGHT - 1, &request, &PlanMode::Standard, &first)
++                .next()
++                .is_none()
++        );
++        assert!(alternatives(
++            &network,
++            HEIGHT,
++            &request,
++            &PlanMode::ShieldOneAddress,
++            &first
++        )
++        .next()
++        .is_none());
++    }
++}
 diff --git a/rust/src/pay/mod.rs b/rust/src/pay/mod.rs
-index 423cf7d..47eddbb 100644
+index 423cf7d..7ddda41 100644
 --- a/rust/src/pay/mod.rs
 +++ b/rust/src/pay/mod.rs
-@@ -27,0 +28,3 @@ pub mod prepare;
-+#[allow(dead_code)] // The standalone planner trial also exercises compare().
+@@ -21,0 +22 @@ pub use broadcast::{
++mod choices;
+@@ -27,0 +29,2 @@ pub mod prepare;
 +mod quantumlens;
 +pub(crate) mod reviews;
 diff --git a/rust/src/pay/plan.rs b/rust/src/pay/plan.rs
-index b12f25b..64faa86 100644
+index b12f25b..59265cf 100644
 --- a/rust/src/pay/plan.rs
 +++ b/rust/src/pay/plan.rs
-@@ -765,3 +765,2 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+@@ -463,0 +464,8 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
++    // The upstream solver traces note values and payment totals. Suppress
++    // these diagnostics only during synchronous selection, never across await.
++    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
++        select_outputs(inp)
++    })
++}
++
++fn select_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+@@ -765,3 +773,2 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
 -        "plan: calling select_notes — {} input notes, {} outputs, migration={}, recipient_pays_fee={}, first_recipient={}",
 -        select_notes_input.len(), select_outputs.len(), migration, recipient_pays_fee,
 -        recipients.first().map(|r| r.amount).unwrap_or(0)
 +        "plan: calling select_notes — {} input notes, {} outputs, migration={}, recipient_pays_fee={}",
 +        select_notes_input.len(), select_outputs.len(), migration, recipient_pays_fee
-@@ -769,3 +767,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+@@ -769,3 +775,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
 -    for o in &select_outputs {
 -        info!("plan: output pool={} amount={}", o.pool, o.amount);
 -    }
-@@ -1017,16 +1012,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
+@@ -1017,16 +1020,0 @@ pub(crate) fn plan_outputs(inp: PlanInputs) -> Result<PlanOutputs> {
 -    info!(
 -        "change: {}, pool: {change_pool}, fee: {}",
 -        to_zec(change),
@@ -132,9 +470,21 @@ index b12f25b..64faa86 100644
 -        );
 -    }
 -
-@@ -1072,0 +1053,14 @@ pub async fn plan_transaction(
+@@ -1072,0 +1061,39 @@ pub async fn plan_transaction(
 +    let (package, _) = plan_with_review(network, connection, client, account, request, mode).await?;
 +    Ok(package)
++}
++
++pub(crate) struct PlannedPayment {
++    pub package: PcztPackage,
++    pub review: Option<String>,
++    pub alternative: Option<AlternativePayment>,
++}
++
++pub(crate) struct AlternativePayment {
++    pub package: PcztPackage,
++    pub review: String,
++    pub recommendation: String,
 +}
 +
 +/// Keep the review and the built package together. A PCZT's display outputs
@@ -147,11 +497,98 @@ index b12f25b..64faa86 100644
 +    request: &PaymentRequest,
 +    mode: &PlanMode<'_>,
 +) -> Result<(PcztPackage, Option<String>)> {
-@@ -1125 +1119,18 @@ pub async fn plan_transaction(
++    let selected = plan_payment(network, connection, client, account, request, mode, false).await?;
++    Ok((selected.package, selected.review))
++}
++
++pub(crate) async fn plan_payment(
++    network: &Network,
++    connection: &mut SqliteConnection,
++    client: &mut Client,
++    account: u32,
++    request: &PaymentRequest,
++    mode: &PlanMode<'_>,
++    offer_choices: bool,
++) -> Result<PlannedPayment> {
+@@ -1120 +1147,2 @@ pub async fn plan_transaction(
+-    let expiry_delta = if crate::frost::is_group_account(connection, account).await? {
++    let group = crate::frost::is_group_account(connection, account).await?;
++    let expiry_delta = if group {
+@@ -1125 +1153,88 @@ pub async fn plan_transaction(
 -    assemble_pczt(network, height, plan, &material, issuance, category, expiry_delta)
 +    let review = review_for_plan(network, height, mode, request.recipients.len(), &plan)?;
-+    let package = assemble_pczt(network, height, plan, &material, issuance, category, expiry_delta)?;
-+    Ok((package, review))
++    // A comparison is optional. Only offer a fully assembled second
++    // package using the exact same height, tree edges and signing account.
++    let mut alternative = None;
++    if offer_choices && !group && material.can_sign && review.is_some() {
++        for (other, recommendation) in
++            super::choices::alternatives(network, height, request, mode, &plan)
++        {
++            if other.use_v7
++                && check_can_use_v7(
++                    network,
++                    connection,
++                    account,
++                    height,
++                    other.pays_post_quantum,
++                )
++                .await
++                .is_err()
++            {
++                continue;
++            }
++            let Ok(Some(report)) =
++                review_for_plan(network, height, mode, request.recipients.len(), &other)
++            else {
++                continue;
++            };
++            let Ok(spends) = SpendMaterial::load(
++                network,
++                connection,
++                account,
++                &other.spend_selection(),
++                &edges,
++            )
++            .await
++            else {
++                continue;
++            };
++            if !spends.can_sign {
++                continue;
++            }
++            let Ok(package) = assemble_pczt(
++                network,
++                height,
++                other,
++                &spends,
++                None,
++                category,
++                expiry_delta,
++            ) else {
++                continue;
++            };
++            alternative = Some(AlternativePayment {
++                package,
++                review: report,
++                recommendation,
++            });
++            break;
++        }
++    }
++    let package = assemble_pczt(
++        network,
++        height,
++        plan,
++        &material,
++        issuance,
++        category,
++        expiry_delta,
++    )?;
++    Ok(PlannedPayment {
++        package,
++        review,
++        alternative,
++    })
 +}
 +
 +fn review_for_plan(
@@ -167,13 +604,13 @@ index b12f25b..64faa86 100644
 +        .ok()
 +        .map(|report| serde_json::to_string(&report))
 +        .transpose()?)
-@@ -2090 +2101 @@ pub(crate) mod tests {
+@@ -2090 +2205 @@ pub(crate) mod tests {
 -        fn utxo(network: &Network) -> Utxo {
 +        pub(crate) fn utxo(network: &Network) -> Utxo {
-@@ -2108 +2119 @@ pub(crate) mod tests {
+@@ -2108 +2223 @@ pub(crate) mod tests {
 -        fn recipient_address(network: &Network) -> String {
 +        pub(crate) fn recipient_address(network: &Network) -> String {
-@@ -3052,0 +3064,25 @@ pub(crate) mod tests {
+@@ -3052,0 +3168,25 @@ pub(crate) mod tests {
 +        #[test]
 +        fn quantumlens_reviews_resolved_ironwood_and_omits_private_payment_details() -> Result<()> {
 +            let network = net();
@@ -201,10 +638,10 @@ index b12f25b..64faa86 100644
 +
 diff --git a/rust/src/pay/reviews.rs b/rust/src/pay/reviews.rs
 new file mode 100644
-index 0000000..6fa3f7b
+index 0000000..53a366d
 --- /dev/null
 +++ b/rust/src/pay/reviews.rs
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,172 @@
 +//! Short-lived confirmation state for this open wallet. No package bytes,
 +//! addresses, transaction identifiers, or reports are retained in the map.
 +use std::{
@@ -215,9 +652,10 @@ index 0000000..6fa3f7b
 +
 +use anyhow::{anyhow, ensure, Result};
 +
++use super::plan::PlannedPayment;
 +use crate::api::{
 +    coin::Coin,
-+    pay::{pack_transaction, PcztPackage, ReviewedPayment, PCZT_MAX_BYTES},
++    pay::{pack_transaction, PaymentChoices, PcztPackage, ReviewedPayment, PCZT_MAX_BYTES},
 +};
 +
 +const LIFETIME: Duration = Duration::from_secs(10 * 60);
@@ -227,6 +665,7 @@ index 0000000..6fa3f7b
 +struct Draft {
 +    created: Instant,
 +    digest: blake3::Hash,
++    sibling: Option<String>,
 +}
 +
 +#[derive(Default)]
@@ -262,33 +701,95 @@ index 0000000..6fa3f7b
 +    package: PcztPackage,
 +    review: Option<String>,
 +) -> Result<ReviewedPayment> {
-+    ensure!(!package.can_broadcast, STALE);
-+    let digest = digest(c, account, &package, review.as_deref())?;
-+    let token = hex::encode(rand::random::<[u8; 16]>());
++    let plans = PlannedPayment {
++        package,
++        review,
++        alternative: None,
++    };
++    Ok(bind_choices(c, account, plans)?.original)
++}
++
++pub(crate) fn bind_choices(
++    c: &Coin,
++    account: u32,
++    plans: PlannedPayment,
++) -> Result<PaymentChoices> {
++    let prepare = |package: PcztPackage, review: Option<String>| -> Result<_> {
++        ensure!(!package.can_broadcast, STALE);
++        let digest = digest(c, account, &package, review.as_deref())?;
++        let token = hex::encode(rand::random::<[u8; 16]>());
++        Ok((
++            ReviewedPayment {
++                package,
++                token,
++                review,
++            },
++            digest,
++        ))
++    };
++    let (original, original_digest) = prepare(plans.package, plans.review)?;
++    let second = if let Some(alt) = plans.alternative {
++        ensure!(original.review.is_some(), STALE);
++        let (payment, digest) = prepare(alt.package, Some(alt.review))?;
++        Some((payment, digest, alt.recommendation))
++    } else {
++        None
++    };
++
++    // Register the whole pair in one critical section. If capacity permits
++    // just one review, preserve the original and omit the comparison.
 +    let mut pending = c.payment_reviews.0.lock().map_err(|_| anyhow!(STALE))?;
 +    pending.retain(|_, d| d.created.elapsed() < LIFETIME);
 +    ensure!(
-+        pending.len() < MAX_PENDING && !pending.contains_key(&token),
++        pending.len() < MAX_PENDING && !pending.contains_key(&original.token),
 +        "Too many pending confirmations. Close a payment or wait for it to expire."
 +    );
++    let created = Instant::now();
++    let mut alternative = None;
++    let mut recommendation = None;
++    if let Some((payment, digest, report)) = second.filter(|_| pending.len() + 1 < MAX_PENDING) {
++        ensure!(
++            payment.token != original.token && !pending.contains_key(&payment.token),
++            STALE
++        );
++        pending.insert(
++            payment.token.clone(),
++            Draft {
++                created,
++                digest,
++                sibling: Some(original.token.clone()),
++            },
++        );
++        alternative = Some(payment);
++        recommendation = Some(report);
++    }
 +    pending.insert(
-+        token.clone(),
++        original.token.clone(),
 +        Draft {
-+            created: Instant::now(),
-+            digest,
++            created,
++            digest: original_digest,
++            sibling: alternative.as_ref().map(|p| p.token.clone()),
 +        },
 +    );
-+    Ok(ReviewedPayment {
-+        package,
-+        token,
-+        review,
++    Ok(PaymentChoices {
++        original,
++        alternative,
++        recommendation,
 +    })
 +}
 +
-+pub(crate) fn discard(c: &Coin, token: &str) {
-+    if let Ok(mut pending) = c.payment_reviews.0.lock() {
-+        pending.remove(token);
++/// Removing either handle retires the pair before any validation or signing.
++fn retire(c: &Coin, token: &str) -> Option<Draft> {
++    let mut pending = c.payment_reviews.0.lock().ok()?;
++    let draft = pending.remove(token)?;
++    if let Some(other) = &draft.sibling {
++        pending.remove(other);
 +    }
++    Some(draft)
++}
++
++pub(crate) fn discard(c: &Coin, token: &str) {
++    let _ = retire(c, token);
 +}
 +
 +/// Remove atomically, even on a failed comparison. Matching only checks
@@ -300,13 +801,7 @@ index 0000000..6fa3f7b
 +    token: &str,
 +    review: Option<&str>,
 +) -> Result<()> {
-+    let draft = c
-+        .payment_reviews
-+        .0
-+        .lock()
-+        .map_err(|_| anyhow!(STALE))?
-+        .remove(token)
-+        .ok_or_else(|| anyhow!(STALE))?;
++    let draft = retire(c, token).ok_or_else(|| anyhow!(STALE))?;
 +    ensure!(
 +        draft.created.elapsed() < LIFETIME && draft.digest == digest(c, account, package, review)?,
 +        STALE
@@ -316,12 +811,115 @@ index 0000000..6fa3f7b
 +
 +#[cfg(test)]
 +mod tests;
++
++#[cfg(test)]
++mod choices;
+diff --git a/rust/src/pay/reviews/choices.rs b/rust/src/pay/reviews/choices.rs
+new file mode 100644
+index 0000000..c7ac000
+--- /dev/null
++++ b/rust/src/pay/reviews/choices.rs
+@@ -0,0 +1,92 @@
++use super::*;
++use crate::pay::plan::{tests::assembly::transparent_package, AlternativePayment, PlannedPayment};
++
++fn choices(c: &Coin) -> PaymentChoices {
++    let package = transparent_package();
++    let mut other = package.clone();
++    other.category = Some(8);
++    bind_choices(
++        c,
++        1,
++        PlannedPayment {
++            package,
++            review: Some("first".into()),
++            alternative: Some(AlternativePayment {
++                package: other,
++                review: "second".into(),
++                recommendation: "comparison".into(),
++            }),
++        },
++    )
++    .unwrap()
++}
++
++fn pair(c: &Coin) -> (ReviewedPayment, ReviewedPayment) {
++    let choices = choices(c);
++    assert_eq!(choices.recommendation.as_deref(), Some("comparison"));
++    (choices.original, choices.alternative.unwrap())
++}
++
++fn take(c: &Coin, account: u32, p: &ReviewedPayment) -> bool {
++    consume(c, account, &p.package, &p.token, p.review.as_deref()).is_ok()
++}
++
++#[test]
++fn quantumlens_choice_tokens_are_consumed_together_even_if_validation_fails() {
++    let c = Coin::new(Some(0));
++    let (a, b) = pair(&c);
++    assert!(!take(&c, 2, &b));
++    assert!(!take(&c, 1, &a));
++    let (a, b) = pair(&c);
++    let mut swapped = a.clone();
++    swapped.package = b.package.clone();
++    assert!(!take(&c, 1, &swapped));
++    assert!(!take(&c, 1, &b));
++    assert!(!take(&c, 1, &a));
++    let (a, mut b) = pair(&c);
++    b.review = a.review.clone();
++    assert!(!take(&c, 1, &b));
++    assert!(!take(&c, 1, &a));
++}
++
++#[test]
++fn quantumlens_discarding_either_choice_only_invalidates_that_pair() {
++    let c = Coin::new(Some(0));
++    let (a, b) = pair(&c);
++    let (x, y) = pair(&c);
++    discard(&c, &b.token);
++    assert!(!take(&c, 1, &a));
++    assert!(!take(&c, 1, &b));
++    assert!(take(&c, 1, &y));
++    assert!(!take(&c, 1, &x));
++    let (a, b) = pair(&c);
++    discard(&c, &a.token);
++    assert!(!take(&c, 1, &b));
++}
++
++#[test]
++fn quantumlens_only_one_of_two_racing_choice_tokens_can_be_used() {
++    let c = Coin::new(Some(0));
++    let (a, b) = pair(&c);
++    let attempts = [a, b].map(|p| {
++        let c = c.clone();
++        std::thread::spawn(move || take(&c, 1, &p))
++    });
++    let results = attempts.map(|attempt| attempt.join().unwrap());
++    assert_ne!(results[0], results[1]);
++    assert!(c.payment_reviews.0.lock().unwrap().is_empty());
++}
++
++#[test]
++fn quantumlens_choice_falls_back_to_original_when_only_one_slot_remains() {
++    let c = Coin::new(Some(0));
++    let package = transparent_package();
++    for _ in 1..MAX_PENDING {
++        bind(&c, 1, package.clone(), None).unwrap();
++    }
++    let final_slot = choices(&c);
++    assert!(final_slot.alternative.is_none());
++    assert!(final_slot.recommendation.is_none());
++    assert!(take(&c, 1, &final_slot.original));
++    assert_eq!(c.payment_reviews.0.lock().unwrap().len(), MAX_PENDING - 1);
++}
 diff --git a/rust/src/pay/reviews/tests.rs b/rust/src/pay/reviews/tests.rs
 new file mode 100644
-index 0000000..f33414a
+index 0000000..a8e140b
 --- /dev/null
 +++ b/rust/src/pay/reviews/tests.rs
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,489 @@
++mod fixture;
++
 +use super::*;
 +use crate::api::coin::Network;
 +use crate::api::pay::{discard_payment_review, sign_checked};
@@ -423,10 +1021,14 @@ index 0000000..f33414a
 +    assert!(bind(&c, 1, package, None).is_err());
 +}
 +
-+/// The first target block is NU8. Only the tip and empty tree frontiers
-+/// are needed. Any other request, including a broadcast, fails the test.
-+struct Chain;
-+const TIP: u32 = 3_684_999;
++/// The tip and the synthetic Ironwood note are both after NU8 activation.
++/// Only the tip and local tree frontiers are needed. Any other request,
++/// including a broadcast, fails the test.
++#[derive(Default)]
++struct Chain {
++    ironwood: Vec<u8>,
++}
++const TIP: u32 = 3_685_099;
 +
 +#[tonic::async_trait]
 +impl crate::net::LwdServer for Chain {
@@ -438,7 +1040,7 @@ index 0000000..f33414a
 +    }
 +    async fn tree_state(&mut self, height: u32) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
 +        assert_eq!(height, TIP);
-+        Ok((vec![], vec![], vec![]))
++        Ok((vec![], vec![], self.ironwood.clone()))
 +    }
 +    async fn post_transaction(&mut self, _: u32, _: &[u8]) -> Result<String> {
 +        panic!("no broadcast in an offline signing test")
@@ -489,47 +1091,10 @@ index 0000000..f33414a
 +/// Build and sign using a fabricated outpoint and the public test fixture's
 +/// key. The only database is in memory. Coin rejects all network requests.
 +async fn check_offline_payment(destination: Destination) -> Result<()> {
-+    let mut c = Coin::new(Some(0)).set_offline(true)?;
-+    c.pool = Some(
-+        sqlx::sqlite::SqlitePoolOptions::new()
-+            .max_connections(1)
-+            .connect("sqlite::memory:")
-+            .await?,
-+    );
++    let c = fixture::memory_wallet().await?;
 +    let network = c.network();
 +    let utxo = assembly::utxo(&network);
 +    let mut db = c.get_connection().await?;
-+    crate::db::create_schema(&mut db).await?;
-+    sqlx::query(
-+        "INSERT INTO accounts(id_account, name, aindex, dindex, def_dindex, birth,
-+          position, use_internal, hidden, saved, hw)
-+          VALUES (1, 'fixture', 0, ?, 0, 0, 0, FALSE, FALSE, FALSE, 0)",
-+    )
-+    .bind(utxo.dindex)
-+    .execute(&mut *db)
-+    .await?;
-+    sqlx::query(
-+        "INSERT INTO transparent_address_accounts(id_taddress,account,scope,dindex,sk,pk,address)
-+          VALUES (1,1,0,?,?,?,?)",
-+    )
-+    .bind(utxo.dindex)
-+    .bind(vec![1u8; 32])
-+    .bind(utxo.pubkey_bytes())
-+    .bind(&utxo.address)
-+    .execute(&mut *db)
-+    .await?;
-+    sqlx::query("INSERT INTO sync_heights(account,pool,height) VALUES(1,0,?)")
-+        .bind(TIP)
-+        .execute(&mut *db)
-+        .await?;
-+    sqlx::query(
-+        "INSERT INTO notes(height,account,pool,nullifier,tx,value,taddress)
-+         VALUES(100,1,0,?,1,?,1)",
-+    )
-+    .bind(crate::sync::chain_log::outpoint_key(&utxo.outpoint))
-+    .bind(utxo.amount as i64)
-+    .execute(&mut *db)
-+    .await?;
 +    let (address, pool, fee, visibility, amount, notice) = match destination {
 +        Destination::Transparent => (
 +            assembly::recipient_address(&network),
@@ -542,20 +1107,7 @@ index 0000000..f33414a
 +        Destination::Ironwood => {
 +            // Same synthetic receiver as the Flutter shielding test. At
 +            // this target height the shared receiver resolves to Ironwood.
-+            let key = orchard::keys::SpendingKey::from_bytes([7u8; 32])
-+                .into_option()
-+                .unwrap();
-+            let receiver = orchard::keys::FullViewingKey::from(&key)
-+                .address_at(0u32, orchard::keys::Scope::External);
-+            let address = zcash_keys::address::UnifiedAddress::from_receivers(
-+                Some(receiver),
-+                None,
-+                None,
-+                None,
-+                None,
-+            )
-+            .unwrap()
-+            .encode(&network);
++            let address = fixture::destination(&network);
 +            (address, 3, 3_000, "hidden", "inferable", "shielding")
 +        }
 +    };
@@ -568,7 +1120,7 @@ index 0000000..f33414a
 +        src_pools: crate::pay::pool::ALL_POOLS,
 +        ..Default::default()
 +    };
-+    let mut chain: crate::Client = Box::new(Chain);
++    let mut chain: crate::Client = Box::new(Chain::default());
 +    let (package, review) = plan_with_review(
 +        &network,
 +        &mut db,
@@ -600,7 +1152,7 @@ index 0000000..f33414a
 +    assert_eq!(report["notices"][2]["code"], "publicChange");
 +    assert_eq!(report["notices"][3]["code"], "publicFee");
 +    let before = pczt_txid(&payment.package)?;
-+    let signed = sign_checked(&c, 1, payment.clone(), &()).await?;
++    let signed = sign_without_tracing(&c, payment.clone()).await?;
 +    assert!(signed.can_broadcast);
 +    assert!(signed.pczt != payment.package.pczt);
 +    assert!(pczt_txid(&signed)? == before);
@@ -614,20 +1166,7 @@ index 0000000..f33414a
 +        tx.ironwood_bundle().is_some(),
 +        matches!(destination, Destination::Ironwood)
 +    );
-+    let inputs = tx.transparent_bundle().unwrap().vin();
-+    assert_eq!(inputs.len(), 1);
-+    let script = &inputs[0].script_sig().0 .0;
-+    let pushed = usize::from(script[0]);
-+    assert_eq!(script[pushed], 1); // SIGHASH_ALL
-+    assert_eq!(script[pushed + 1], 33);
-+    assert!(script[pushed + 2..] == utxo.pubkey.serialize());
-+    let signature = secp256k1::ecdsa::Signature::from_der(&script[1..pushed])?;
-+    let unsigned = pczt::Pczt::parse(&payment.package.pczt).unwrap();
-+    let sighash = pczt::roles::signer::Signer::new(unsigned)
-+        .unwrap()
-+        .transparent_sighash(0)
-+        .unwrap();
-+    signature.verify(secp256k1::Message::from_digest(sighash), &utxo.pubkey)?;
++    verify_public_spend(&tx, &payment, &utxo)?;
 +    assert!(sign_checked(&c, 1, payment, &()).await.is_err());
 +    // Even a fresh, matching review gives a watch-only wallet no keys.
 +    sqlx::query("UPDATE transparent_address_accounts SET sk=NULL")
@@ -651,5 +1190,418 @@ index 0000000..f33414a
 +        error.downcast_ref::<crate::pay::error::Error>(),
 +        Some(crate::pay::error::Error::NoSigningKey)
 +    ));
++    Ok(())
++}
++
++fn verify_public_spend(
++    tx: &Transaction,
++    payment: &ReviewedPayment,
++    utxo: &crate::pay::material::Utxo,
++) -> Result<()> {
++    let inputs = tx.transparent_bundle().unwrap().vin();
++    assert_eq!(inputs.len(), 1);
++    assert!(inputs[0].prevout() == &utxo.outpoint);
++    let script = &inputs[0].script_sig().0 .0;
++    let pushed = usize::from(script[0]);
++    assert_eq!(script[pushed], 1); // SIGHASH_ALL
++    assert_eq!(script[pushed + 1], 33);
++    assert!(script[pushed + 2..] == utxo.pubkey.serialize());
++    let signature = secp256k1::ecdsa::Signature::from_der(&script[1..pushed])?;
++    let unsigned = pczt::Pczt::parse(&payment.package.pczt).unwrap();
++    let sighash = pczt::roles::signer::Signer::new(unsigned)
++        .unwrap()
++        .transparent_sighash(0)
++        .unwrap();
++    signature.verify(secp256k1::Message::from_digest(sighash), &utxo.pubkey)?;
++    Ok(())
++}
++
++#[tokio::test]
++async fn quantumlens_signs_fully_shielded_ironwood_offline() -> Result<()> {
++    check_ironwood_spend(false).await
++}
++
++#[tokio::test]
++async fn quantumlens_signs_mixed_ironwood_offline() -> Result<()> {
++    check_ironwood_spend(true).await
++}
++
++async fn check_ironwood_spend(mixed: bool) -> Result<()> {
++    use crate::pay::pool::{ALL_POOLS, POOL_IRONWOOD};
++    use orchard::{keys::Scope, NoteVersion};
++    use zcash_protocol::{consensus::BranchId, value::Zatoshis};
++
++    let c = fixture::memory_wallet().await?;
++    let network = c.network();
++    let utxo = assembly::utxo(&network);
++    let mut db = c.get_connection().await?;
++    let funding = fixture::fund_ironwood(&mut db).await?;
++    let mut chain: crate::Client = Box::new(Chain {
++        ironwood: funding.frontier,
++    });
++    // The larger payment requires both funds, regardless of which the
++    // planner would prefer if either one could cover the payment alone.
++    let (amount, fee, src_pools) = if mixed {
++        (1_100_000, 3_000, ALL_POOLS)
++    } else {
++        (100_000, 2_000, POOL_IRONWOOD)
++    };
++    let request = PaymentRequest {
++        recipients: vec![crate::pay::Recipient {
++            address: fixture::destination(&network),
++            amount,
++            ..Default::default()
++        }],
++        src_pools,
++        ..Default::default()
++    };
++    let (package, review) = plan_with_review(
++        &network,
++        &mut db,
++        &mut chain,
++        1,
++        &request,
++        &PlanMode::Standard,
++    )
++    .await?;
++    drop(db);
++    assert_eq!(package.n_spends, [usize::from(mixed), 0, 0, 1]);
++    assert_eq!(package.ironwood_indices.len(), 1);
++    let index = package.ironwood_indices[0];
++    let payment = bind(&c, 1, package, review)?;
++    let shown = crate::pay::TxPlan::from_package(&network, &payment.package)?;
++    assert!(shown.can_sign && !shown.can_broadcast);
++    assert_eq!(shown.fee, fee);
++    assert!(shown
++        .inputs
++        .iter()
++        .any(|i| i.pool == 3 && i.amount == Some(fixture::VALUE)));
++    assert!(shown
++        .outputs
++        .iter()
++        .any(|o| o.pool == 3 && o.address == request.recipients[0].address && o.amount == amount));
++    let change = fixture::VALUE + if mixed { utxo.amount } else { 0 } - amount - fee;
++    assert!(shown
++        .outputs
++        .iter()
++        .any(|o| o.pool == if mixed { 0 } else { 3 } && o.amount == change));
++    let json = payment.review.as_ref().unwrap();
++    assert!(!json.contains(&utxo.address));
++    assert!(!json.contains(&request.recipients[0].address));
++    assert!(!json.contains(&amount.to_string()));
++    assert!(!json.contains(&hex::encode(funding.nullifier)));
++    let report: serde_json::Value = serde_json::from_str(json)?;
++    let assessment = &report["assessment"];
++    assert_eq!(assessment["recipients"][0]["address"], "hidden");
++    let codes: Vec<_> = report["notices"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .map(|n| n["code"].as_str().unwrap())
++        .collect();
++    if mixed {
++        assert_eq!(assessment["status"], "partial");
++        assert_eq!(assessment["sender"], "public");
++        assert_eq!(assessment["recipients"][0]["amount"], "unknown");
++        assert_eq!(assessment["change"][0], "public");
++        assert_eq!(
++            codes,
++            [
++                "partialReview",
++                "publicSender",
++                "unknownAmount",
++                "publicChange",
++                "publicFee"
++            ]
++        );
++    } else {
++        assert_eq!(assessment["status"], "modeled");
++        assert_eq!(assessment["sender"], "hidden");
++        assert_eq!(assessment["recipients"][0]["amount"], "hidden");
++        assert_eq!(assessment["change"][0], "hidden");
++        assert_eq!(codes, ["samePool", "publicFee"]);
++    }
++
++    let before = pczt_txid(&payment.package)?;
++    let signed = sign_without_tracing(&c, payment.clone()).await?;
++    assert!(signed.can_broadcast && signed.pczt != payment.package.pczt);
++    assert!(pczt_txid(&signed)? == before);
++    assert!(sign_checked(&c, 1, payment.clone(), &()).await.is_err());
++    // The pinned PCZT extractor verifies the Ironwood proof, action
++    // signatures and binding signature before returning the transaction.
++    let bytes = extract_transaction(&signed).await?;
++    let tx = crate::net::read_transaction(&mut &bytes[..], BranchId::Nu8)?;
++    assert!(tx.txid() == before);
++    assert_eq!(tx.consensus_branch_id(), BranchId::Nu8);
++    assert!(tx.sapling_bundle().is_none() && tx.orchard_bundle().is_none());
++    assert_eq!(tx.transparent_bundle().is_some(), mixed);
++    if mixed {
++        verify_public_spend(&tx, &payment, &utxo)?;
++    }
++    let paid = tx.fee_paid::<anyhow::Error, _>(|outpoint| {
++        assert!(mixed && outpoint == &utxo.outpoint);
++        Ok(Some(Zatoshis::from_u64(utxo.amount)?))
++    })?;
++    assert_eq!(paid.unwrap().into_u64(), fee);
++    let bundle = tx.ironwood_bundle().unwrap();
++    assert!(bundle.flags().spends_enabled() && bundle.flags().outputs_enabled());
++    assert!(bundle.anchor().to_bytes() == funding.anchor);
++    assert!(bundle.actions()[index].nullifier().to_bytes() == funding.nullifier);
++    let balance: i64 = (*bundle.value_balance()).into();
++    assert_eq!(
++        balance,
++        if mixed {
++            fixture::VALUE as i64 - amount as i64
++        } else {
++            fee as i64
++        }
++    );
++
++    // Decrypt the extracted bytes with the two independent fixture viewing
++    // keys. Inspect the actual notes, including which receiver got change.
++    let payee = fixture::payee();
++    let received = bundle.decrypt_outputs_with_keys(&[payee.to_ivk(Scope::External)]);
++    assert_eq!(received.len(), 1);
++    let note = &received[0].2;
++    assert_eq!(note.version(), NoteVersion::V3);
++    assert!(note.recipient() == payee.address_at(0u32, Scope::External));
++    assert_eq!(note.value().inner(), amount);
++    let returned = bundle.decrypt_outputs_with_keys(&[funding.owner.to_ivk(Scope::External)]);
++    if mixed {
++        assert!(returned.is_empty());
++        let outputs = tx.transparent_bundle().unwrap().vout();
++        assert_eq!(outputs.len(), 1);
++        assert_eq!(outputs[0].value().into_u64(), change);
++    } else {
++        assert_eq!(returned.len(), 1);
++        let note = &returned[0].2;
++        assert!(note.recipient() == funding.owner.address_at(utxo.dindex, Scope::External));
++        assert_eq!(note.value().inner(), change);
++    }
++    Ok(())
++}
++
++/// A process-wide diagnostics subscriber must not observe signing metadata
++/// such as spend indices, derivation paths, or pool-specific progress.
++async fn sign_without_tracing(c: &Coin, payment: ReviewedPayment) -> Result<PcztPackage> {
++    use std::sync::{
++        atomic::{AtomicUsize, Ordering},
++        Arc,
++    };
++    use tracing::instrument::WithSubscriber;
++    let writes = Arc::new(AtomicUsize::new(0));
++    let counter = writes.clone();
++    let sink = tracing_subscriber::fmt()
++        .with_writer(move || {
++            counter.fetch_add(1, Ordering::Relaxed);
++            std::io::sink()
++        })
++        .finish();
++    async {
++        tracing::info!("synthetic signing probe");
++        assert!(writes.swap(0, Ordering::Relaxed) > 0);
++        let signed = sign_checked(c, 1, payment, &()).await?;
++        assert_eq!(writes.load(Ordering::Relaxed), 0);
++        Ok(signed)
++    }
++    .with_subscriber(sink)
++    .await
++}
+diff --git a/rust/src/pay/reviews/tests/fixture.rs b/rust/src/pay/reviews/tests/fixture.rs
+new file mode 100644
+index 0000000..af40283
+--- /dev/null
++++ b/rust/src/pay/reviews/tests/fixture.rs
+@@ -0,0 +1,192 @@
++//! Public test inputs for planner, signing and optional Flutter integration tests.
++//! No fixture or key material is compiled into the wallet.
++use super::{assembly, Coin, Network, Result, TIP};
++use crate::warp::{hasher::OrchardHasher, legacy::CommitmentTreeFrontier, Witness};
++use orchard::{
++    keys::{FullViewingKey, Scope, SpendingKey},
++    note::{AssetBase, ExtractedNoteCommitment, RandomSeed, Rho},
++    value::NoteValue,
++    Note, NoteVersion,
++};
++
++pub(super) async fn memory_wallet() -> Result<Coin> {
++    let mut c = Coin::new(Some(0)).set_offline(true)?;
++    c.pool = Some(
++        sqlx::sqlite::SqlitePoolOptions::new()
++            .max_connections(1)
++            .connect("sqlite::memory:")
++            .await?,
++    );
++    let mut db = c.get_connection().await?;
++    crate::db::create_schema(&mut db).await?;
++    seed_account(&mut db, &c.network()).await?;
++    drop(db);
++    Ok(c)
++}
++
++async fn seed_account(db: &mut sqlx::SqliteConnection, network: &Network) -> Result<()> {
++    let utxo = assembly::utxo(network);
++    sqlx::query(
++        "INSERT INTO accounts(id_account, name, aindex, dindex, def_dindex, birth,
++          position, use_internal, hidden, saved, hw)
++          VALUES (1, 'fixture', 0, ?, 0, 0, 0, FALSE, FALSE, FALSE, 0)",
++    )
++    .bind(utxo.dindex)
++    .execute(&mut *db)
++    .await?;
++    sqlx::query(
++        "INSERT INTO transparent_address_accounts(id_taddress,account,scope,dindex,sk,pk,address)
++          VALUES (1,1,0,?,?,?,?)",
++    )
++    .bind(utxo.dindex)
++    .bind(vec![1u8; 32])
++    .bind(utxo.pubkey_bytes())
++    .bind(&utxo.address)
++    .execute(&mut *db)
++    .await?;
++    sqlx::query("INSERT INTO sync_heights(account,pool,height) VALUES(1,0,?)")
++        .bind(TIP)
++        .execute(&mut *db)
++        .await?;
++    sqlx::query(
++        "INSERT INTO notes(height,account,pool,nullifier,tx,value,taddress)
++         VALUES(100,1,0,?,1,?,1)",
++    )
++    .bind(crate::sync::chain_log::outpoint_key(&utxo.outpoint))
++    .bind(utxo.amount as i64)
++    .execute(&mut *db)
++    .await?;
++    Ok(())
++}
++
++pub(super) const VALUE: u64 = 1_000_000;
++
++pub(super) fn payee() -> FullViewingKey {
++    let key = SpendingKey::from_bytes([7; 32]).unwrap();
++    FullViewingKey::from(&key)
++}
++
++pub(super) fn destination(network: &Network) -> String {
++    let receiver = payee().address_at(0u32, Scope::External);
++    zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None, None, None)
++        .unwrap()
++        .encode(network)
++}
++
++pub(super) struct Funding {
++    pub frontier: Vec<u8>,
++    pub anchor: [u8; 32],
++    pub nullifier: [u8; 32],
++    pub owner: FullViewingKey,
++}
++
++/// Add a real V3 note at position 0 of a one-leaf synthetic Ironwood tree.
++/// Its witness and the server's frontier are serialized in the same formats
++/// used by wallet sync. The planner must rebuild the note and its path.
++pub(super) async fn fund_ironwood(db: &mut sqlx::SqliteConnection) -> Result<Funding> {
++    let key = SpendingKey::from_bytes([4; 32]).unwrap();
++    let owner = FullViewingKey::from(&key);
++    let recipient = owner.address_at(3u32, Scope::External);
++    let rho = Rho::from_bytes(&[9; 32]).unwrap();
++    let seed = RandomSeed::from_bytes([7; 32], &rho).unwrap();
++    let note = Note::from_parts(
++        recipient,
++        NoteValue::from_raw(VALUE),
++        AssetBase::zatoshi(),
++        rho,
++        seed,
++        NoteVersion::V3,
++    )
++    .unwrap();
++    let nullifier = note.nullifier(&owner).to_bytes();
++    let cmx = ExtractedNoteCommitment::from(note.commitment()).to_bytes();
++    let tree = CommitmentTreeFrontier {
++        left: Some(cmx),
++        ..Default::default()
++    };
++    let hasher = OrchardHasher::default();
++    let anchor = tree.to_edge(&hasher).root(&hasher);
++    let witness = Witness {
++        value: cmx,
++        anchor,
++        ..Default::default()
++    };
++    let mut frontier = vec![];
++    tree.write(&mut frontier)?;
++
++    sqlx::query("INSERT INTO orchard_accounts(account,xsk,xvk) VALUES(1,?,?)")
++        .bind(key.to_bytes().as_slice())
++        .bind(owner.to_bytes().as_slice())
++        .execute(&mut *db)
++        .await?;
++    sqlx::query("INSERT INTO sync_heights(account,pool,height) VALUES(1,3,?)")
++        .bind(TIP)
++        .execute(&mut *db)
++        .await?;
++    let note_id = sqlx::query(
++        "INSERT INTO notes(height,account,pool,scope,nullifier,tx,value,cmx,position,diversifier,rcm,rho)
++         VALUES(?,1,3,0,?,2,?,?,0,?,?,?)",
++    )
++    .bind(TIP - 10)
++    .bind(nullifier.as_slice())
++    .bind(VALUE as i64)
++    .bind(cmx.as_slice())
++    .bind(recipient.diversifier().as_array().as_slice())
++    .bind(seed.as_bytes().as_slice())
++    .bind(rho.to_bytes().as_slice())
++    .execute(&mut *db)
++    .await?
++    .last_insert_rowid();
++    sqlx::query("INSERT INTO witnesses(account,note,height,witness) VALUES(1,?,?,?)")
++        .bind(note_id)
++        .bind(TIP)
++        .bind(bincode::encode_to_vec(&witness, bincode::config::legacy())?)
++        .execute(&mut *db)
++        .await?;
++    Ok(Funding {
++        frontier,
++        anchor,
++        nullifier,
++        owner,
++    })
++}
++
++/// Opt-in bridge fixture. Accept only the empty, private temporary directory
++/// created for this invocation. Never open an existing wallet for seeding.
++#[cfg(target_os = "linux")]
++#[tokio::test]
++#[ignore = "requires an empty temporary QUANTUMLENS_FIXTURE directory"]
++async fn export_quantumlens_fixture() -> Result<()> {
++    use std::{
++        fs,
++        io::Write,
++        os::unix::fs::PermissionsExt,
++        path::{Path, PathBuf},
++    };
++
++    let dir = PathBuf::from(std::env::var("QUANTUMLENS_FIXTURE")?);
++    let meta = dir.symlink_metadata()?;
++    anyhow::ensure!(
++        dir.parent() == Some(Path::new("/tmp"))
++            && dir
++                .file_name()
++                .unwrap()
++                .to_string_lossy()
++                .starts_with("zkool-quantumlens-")
++            && meta.is_dir()
++            && meta.permissions().mode() & 0o077 == 0
++            && dir.read_dir()?.next().is_none(),
++        "Expected a new private fixture directory"
++    );
++    let file = dir.join("fixture.db");
++    fs::File::create_new(&file)?;
++    let pool = crate::api::coin::try_open(file.to_str().unwrap(), &None, Some(0)).await?;
++    let mut db = pool.acquire().await?;
++    seed_account(&mut db, &Network::Main).await?;
++    let funding = fund_ironwood(&mut db).await?;
++    drop(db);
++    pool.close().await;
++    fs::File::create_new(dir.join("ironwood.hex"))?
++        .write_all(hex::encode(funding.frontier).as_bytes())?;
 +    Ok(())
 +}

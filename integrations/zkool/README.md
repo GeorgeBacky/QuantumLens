@@ -2,19 +2,27 @@
 
 The [Flutter patch](flutter.patch) displays a local privacy review in **Send → Transaction**. It uses the [Rust patch](native.patch) to review the selected plan, bind the result to the unsigned payment and pass the same payment to Zkool's software signer. This is a source integration for [Zkool 6.42.0 at `56c26ec3`](https://github.com/hhanh00/zkool2/tree/56c26ec3babcff5b9b6d7248e0baa3c7efb3fa0d). No upstream adoption, independent audit or binary distribution is implied.
 
-<p align="center"><img src="review.png" width="330" alt="Zkool transaction screen showing the funding address, recipient amount, change and public fee"></p>
+<p align="center"><img src="choices.png" width="720" alt="Two ways to fund the same Zkool payment. Ironwood is recommended for privacy and the original plan remains selected."></p>
 
-The illustration uses the actual Flutter widgets, a dark theme and invented values from a widget test. The signing tests spend a synthetic transparent input. One pays a transparent address. The other pays an Ironwood receiver and checks the warning that the recipient address is hidden while the amount may be inferred. Neither case spends a shielded note.
+This capture shows the actual confirmation widgets and local Rust planner with synthetic funds. Both plans pay an Ironwood recipient 100,000 zatoshis. With transparent funding, the funding and change addresses are public and an observer may infer the amount. The fee is 3,000 zatoshis. In the Ironwood plan those addresses and the amount are hidden. The fee is 2,000 zatoshis. Both fees are public. The SDK ranks privacy, so a recommended option could cost more in another payment.
+
+## How the wallet offers a choice
+
+The send form calls `prepareChoices`. Zkool first prepares its normal plan. For an eligible standard ZEC payment, it tries narrower combinations of the allowed funding pools with the same account, unspent inventory, network, target height, tree state and fee rate. The second proposal must preserve the recipient order, addresses, amounts, memo contents and resolved receiver pools. The search stops at the first viable comparison. It does not claim to find the best possible payment across every combination of notes.
+
+The [adapter](quantumlens.rs) passes only pool categories to the [recommendation engine](../../crates/quantum-core/src/recommendation.rs). The comparison creates no second chain request. Both packages must be ready for local signing. A tie, incomplete assessment, unsupported plan, recipient-paid fee or shortage of allowed funds leaves the [single review](review.png) in place. A tradeoff has no winner.
+
+Flutter displays the original first and keeps it selected. Selecting a different option updates the spending pools, public fee, outputs, privacy explanation and unsigned package together. A recommendation cannot initiate a signature. The comparison covers public blockchain visibility and cannot account for timing, network metadata or what the recipient already knows.
 
 ## Review and sign locally
 
 1. The form captures a payment attempt and discards a late plan if its input, screen or wallet has changed. Rust resolves inputs, receivers and change through the pinned planner. The [adapter](quantumlens.rs) passes pool lists to QuantumLens. Keys, addresses, amounts, memo bytes and transaction identifiers stay in the wallet.
-2. The wallet builds the unsigned PCZT package and registers a digest of its complete serialization, the wallet coin, account and exact review. Each open wallet holds at most 16 pending entries in memory, expiring after 10 minutes. A random single-use handle links the confirmation screen to that entry. This check grants no wallet permissions.
+2. The wallet builds each unsigned PCZT package and registers a digest of its complete serialization, the wallet coin, account and exact review. Each open wallet holds at most 16 pending entries in memory, expiring after 10 minutes. A random single-use handle links the confirmation screen to each entry. A pair takes two slots. If only one slot remains, the original is registered alone.
 3. Flutter displays the sender, recipient and change notices in payment order. The wallet's transaction outputs are grouped by pool. A partial, restricted or unavailable assessment requires acknowledgement. Do not treat that acknowledgement as proof of consensus validity. The wallet still decides whether it can sign.
-4. Sign and save and the ordinary send path both consume the reviewed package before calling the existing signer. A changed, discarded, expired or reused package cannot silently fall back to another signer. After a failed attempt, prepare a new payment. A replaced or locked local review cannot start an export or broadcast when the signer returns.
+4. **Sign and save** and the ordinary send path consume both handles in one operation before checking the selected package and calling the existing signer. Discarding either option also invalidates both. A changed, expired or reused package cannot silently fall back to another signer. After a failed attempt, prepare a new payment. A replaced or locked local review cannot start an export or broadcast when the signer returns.
 5. The end-to-end test stops at a signed package kept in memory. It never submits a transaction. The real wallet's send button can broadcast after confirmation. Never point a development build at a live wallet or use real funds to run these tests.
 
-The integrated review covers standard local software-wallet ZEC payments on the modeled NU8 mainnet branch. The tests use fictional chain data for this context. Imported packages, hardware and group workflows show coverage limitations. The SDK cannot validate a hardware display or replace the wallet's PIN, key or signer policy. The comparison example below exercises two funding options in the planner only. The confirmation screen reports the selected plan and never switches funding automatically.
+The integrated review covers standard local software-wallet ZEC payments on the modeled NU8 mainnet branch. The tests use fictional chain data for this context. Imported packages, hardware and group workflows show coverage limitations. The SDK cannot validate a hardware display or replace the wallet's PIN, key or signer policy. The separate lightweight example below ends at the planner.
 
 ## Reproduce the full integration
 
@@ -42,11 +50,13 @@ flutter build linux --debug --no-pub
 
 | Test boundary | Evidence |
 | --- | --- |
-| Native Rust | Seven focused cases include wallet and account isolation, mutation, expiry, cancellation, concurrent consumption, capacity, Ironwood classification and verification of the transparent input signature for both destinations. |
-| Flutter screens | Twenty-five review cases use a fake signer, plus thirty existing send and PIN tests. They exercise labels, large text, warnings, relocking, stale results and duplicate actions. |
-| Flutter to Rust | Two tests run for each destination with the built native library. They create an empty wallet database in a temporary directory, seed only a public test fixture, and use a loopback server for chain height and empty tree states. The server closes before signing. The second test uses the real confirmation screen with an in-memory destination for the signed file. |
+| Native Rust | Checks wallet isolation, intent, pool restrictions, concurrent use, expiry, mutation and capacity. The signing tests extract transactions and verify fees, transparent signatures, the spent Ironwood note, its anchor, recipient and change. |
+| Flutter screens | Mock signer tests exercise both choices, narrow layouts, large text, warnings, locking, invalid reports, stale results and duplicate actions. The harness also runs the existing send and PIN regressions. |
+| Flutter to Rust | The four transparent-input tests cover transparent and shielded destinations. Five additional checks cover spending an Ironwood note, swapping or cancelling a pair, signing the original, selecting the alternative and acknowledging a mixed-input warning. The loopback server closes before signing. The signed export stays in memory. |
 
-Dependency installation and code generation may require network access. The native integration test uses Python to prepare the empty test database. Run it only through the dedicated harness. The real bridge tests are opt-in through `QUANTUMLENS_NATIVE_LIB`, set by the script. Confirm both tests ran with `QUANTUMLENS_SHIELDING` set to false and again with it set to true. Keep the [Zkool MIT notice](LICENSE.zkool) with the patches.
+The second fixture creates a synthetic nonzero Ironwood note, its witness and a matching one-leaf tree. It also provides a transparent coin. Each holds 1,000,000 zatoshis. The larger payment of 1,100,000 zatoshis needs both. The SDK reports a partial assessment and the sign action remains disabled until the user acknowledges the warning.
+
+Dependency installation and code generation may require network access. Run the tests through the harness. It sets `QUANTUMLENS_NATIVE_LIB` and runs both values of `QUANTUMLENS_SHIELDING`. It then invokes the opt-in Rust fixture exporter in a private temporary directory and runs `QUANTUMLENS_CHOICES=true`. The exporter is excluded from ordinary test runs. Never supply an existing wallet. Keep the [Zkool MIT notice](LICENSE.zkool) with the patches.
 
 ## Lightweight planner trial
 
